@@ -3,3 +3,5 @@ apis:
     alias: deliveryflow-delivery-api
   openapi/delivery-api.stage2.yaml:
     alias: deliveryflow-2
+  openAPI-Auth-Module/auth-api.v1.yaml:
+    alias: deliveryflow-1

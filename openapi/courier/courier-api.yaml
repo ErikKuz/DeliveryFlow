@@ -1,0 +1,273 @@
+openapi: 3.1.0
+info:
+  title: DeliveryFlow — работа курьера
+  version: 1.0.0-draft
+  description: |
+    Первая часть будущего API курьера: список доступных доставок, принятие
+    доставки, начало доставки и подтверждение вручения покупателю.
+    Операции реализованы в приложении и требуют проверки с PostgreSQL.
+
+    Доступен активному сотруднику с ролью COURIER. Курьер и его хаб определяются
+    сервером по проверенному токену. ID другого курьера нельзя передать в запросе.
+    В ленте находятся только доставки своего хаба со статусом WAITING_FOR_COURIER.
+    Подробный адрес и контакты получателя доступны после назначения курьера.
+
+    Два курьера не могут взять одну доставку: назначение и изменение статуса
+    выполняются атомарно. Расчётное время само по себе не подтверждает вручение.
+    Начисления курьеру и уведомления покупателей в эту часть контракта не входят.
+servers:
+  - url: http://localhost:8081
+security:
+  - CourierBearer: []
+tags:
+  - name: Доставки курьера
+paths:
+  /api/v1/courier/deliveries/available:
+    get:
+      tags: [Доставки курьера]
+      summary: Получить доступные доставки своего хаба
+      description: |
+        Возвращает только доставки WAITING_FOR_COURIER, доступные хабу курьера.
+        При отсутствии доставок возвращает 200 с пустым списком items.
+        Сортировка — по времени создания доставки, затем по deliveryId.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Страница доступных доставок.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AvailableDeliveryPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/courier/deliveries/mine:
+    get:
+      tags: [Доставки курьера]
+      summary: Получить свои активные доставки
+      description: |
+        Возвращает назначения текущего курьера со статусом COURIER_ASSIGNED
+        или OUT_FOR_DELIVERY. При отсутствии назначений возвращает пустой список.
+      responses:
+        '200':
+          description: Активные доставки курьера.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/CourierDelivery'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/courier/deliveries/{deliveryId}:
+    parameters:
+      - $ref: '#/components/parameters/DeliveryId'
+    get:
+      tags: [Доставки курьера]
+      summary: Получить свою доставку
+      description: |
+        Возвращает сведения о доставке, назначенной текущему курьеру,
+        включая доставленную. Чужая или отсутствующая доставка возвращает 404.
+      responses:
+        '200':
+          description: Карточка доставки.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CourierDelivery'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/courier/deliveries/{deliveryId}/claim:
+    parameters:
+      - $ref: '#/components/parameters/DeliveryId'
+    post:
+      tags: [Доставки курьера]
+      summary: Взять доступную доставку
+      description: |
+        Атомарно назначает текущего курьера доставке его хаба и переводит её
+        из WAITING_FOR_COURIER в COURIER_ASSIGNED. Если доставку уже взял другой
+        курьер или она не готова к назначению, возвращает 409. Повторный запрос
+        того же курьера возвращает текущую карточку с 200, если доставка всё ещё
+        в статусе COURIER_ASSIGNED; после следующего этапа возвращает 409.
+      responses:
+        '200':
+          description: Доставка назначена текущему курьеру.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CourierDelivery'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/courier/deliveries/{deliveryId}/start:
+    parameters:
+      - $ref: '#/components/parameters/DeliveryId'
+    post:
+      tags: [Доставки курьера]
+      summary: Начать доставку покупателю
+      description: |
+        Назначенный курьер подтверждает, что забрал посылку и начал доставку.
+        Статус меняется с COURIER_ASSIGNED на OUT_FOR_DELIVERY. Повтор в статусе
+        OUT_FOR_DELIVERY для того же курьера возвращает 200 без нового изменения;
+        из другого состояния возвращается 409. Чужая доставка возвращает 404.
+      responses:
+        '200':
+          description: Доставка начата.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CourierDelivery'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/courier/deliveries/{deliveryId}/complete:
+    parameters:
+      - $ref: '#/components/parameters/DeliveryId'
+    post:
+      tags: [Доставки курьера]
+      summary: Подтвердить вручение покупателю
+      description: |
+        Назначенный курьер подтверждает фактическое вручение; статус меняется
+        с OUT_FOR_DELIVERY на DELIVERED. Повтор для той же доставки и курьера
+        при статусе DELIVERED возвращает 200 без повторного изменения времени
+        вручения. Из другого состояния возвращается 409; чужая доставка — 404.
+      responses:
+        '200':
+          description: Вручение подтверждено.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CourierDelivery'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+components:
+  securitySchemes:
+    CourierBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Проверенный токен активного сотрудника с ролью COURIER.
+  parameters:
+    DeliveryId:
+      name: deliveryId
+      in: path
+      required: true
+      description: UUID доставки.
+      schema: {type: string, format: uuid}
+    Page:
+      name: page
+      in: query
+      description: Номер страницы с нуля.
+      schema: {type: integer, minimum: 0, default: 0}
+    Size:
+      name: size
+      in: query
+      description: Количество доставок на странице.
+      schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+  responses:
+    BadRequest:
+      description: Неверный формат ID или параметров страницы.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Unauthorized:
+      description: Токен отсутствует, недействителен или просрочен.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Forbidden:
+      description: Недостаточно прав или учётная запись отключена.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    NotFound:
+      description: Доставка не найдена или недоступна текущему курьеру.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Conflict:
+      description: Текущее состояние доставки не допускает действие.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Unavailable:
+      description: Данные временно недоступны.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+  schemas:
+    AvailableDelivery:
+      type: object
+      additionalProperties: false
+      required: [deliveryId, hubId, city, status, createdAt]
+      properties:
+        deliveryId: {type: string, format: uuid}
+        hubId: {type: string, format: uuid}
+        city: {type: string, description: Город доставки}
+        status: {type: string, const: WAITING_FOR_COURIER}
+        createdAt: {type: string, format: date-time}
+    AvailableDeliveryPage:
+      type: object
+      additionalProperties: false
+      required: [page, size, totalItems, totalPages, items]
+      properties:
+        page: {type: integer, minimum: 0}
+        size: {type: integer, minimum: 1, maximum: 100}
+        totalItems: {type: integer, format: int64, minimum: 0}
+        totalPages: {type: integer, minimum: 0}
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/AvailableDelivery'}
+    CourierDelivery:
+      type: object
+      additionalProperties: false
+      required: [deliveryId, hubId, status, pickupAddress, destinationAddress, recipientName, recipientPhone, deliveredAt]
+      properties:
+        deliveryId: {type: string, format: uuid}
+        hubId: {type: string, format: uuid}
+        status: {type: string, enum: [COURIER_ASSIGNED, OUT_FOR_DELIVERY, DELIVERED]}
+        pickupAddress: {$ref: '#/components/schemas/Address'}
+        destinationAddress: {$ref: '#/components/schemas/Address'}
+        recipientName: {type: string}
+        recipientPhone: {type: string}
+        deliveredAt: {type: [string, 'null'], format: date-time, description: Время фактического вручения либо null до вручения}
+    Address:
+      type: object
+      additionalProperties: false
+      required: [countryCode, city, street, building, apartment]
+      properties:
+        countryCode: {type: string, enum: [RU, KZ, BY]}
+        city: {type: string}
+        street: {type: string}
+        building: {type: string}
+        apartment: {type: [string, 'null']}
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [timestamp, status, code, message, path, validationErrors, traceId]
+      properties:
+        timestamp: {type: string, format: date-time}
+        status: {type: integer}
+        code: {type: string}
+        message: {type: string}
+        path: {type: string}
+        validationErrors:
+          type: [array, 'null']
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: {type: string}
+              message: {type: string}
+        traceId: {type: [string, 'null']}

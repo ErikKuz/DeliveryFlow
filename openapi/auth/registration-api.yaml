@@ -1,0 +1,127 @@
+openapi: 3.1.0
+info:
+  title: DeliveryFlow — анкета сотрудника
+  version: 1.0.0
+  description: Подача заявки с выбором действующих условий работы и проверка её состояния.
+servers:
+  - url: http://localhost:8081
+paths:
+  /api/v1/staff/employment-conditions:
+    get:
+      summary: Получить последние действующие условия по должности и хабу
+      parameters:
+        - in: query
+          name: role
+          required: true
+          schema: {type: string, enum: [ADMIN, OPERATOR, COURIER, DRIVER]}
+        - in: query
+          name: hubId
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Варианты условий; пустой массив, если вариантов нет.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Offer'}
+        '400': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/v1/staff/applications:
+    post:
+      summary: Подать заявку после принятия условий
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [application, acceptedConditions]
+              properties:
+                acceptedConditions: {type: boolean, const: true}
+                application: {$ref: '#/components/schemas/Application'}
+      responses:
+        '201':
+          description: Анкета сохранена и ожидает рассмотрения.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [applicationId, status]
+                properties:
+                  applicationId: {type: string, format: uuid}
+                  status: {type: string, const: PENDING_REVIEW}
+        '400': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/v1/staff/application-status:
+    post:
+      summary: Проверить состояние заявки по логину и паролю
+      description: После отказа анкета с хешем удаляется, поэтому проверить отказ по паролю нельзя.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [login, password]
+              properties:
+                login: {type: string, maxLength: 30}
+                password: {type: string, maxLength: 72, format: password}
+      responses:
+        '200':
+          description: Текущее состояние заявки или принятого сотрудника.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {type: string, enum: [PENDING_REVIEW, APPROVED]}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {description: Не удалось проверить логин и пароль.}
+components:
+  responses:
+    Error:
+      description: Запрос не выполнен.
+      content:
+        application/json:
+          schema: {type: object}
+  schemas:
+    Offer:
+      type: object
+      required: [id, salary, schedule, startsAt, endsAt, workMode]
+      properties:
+        id: {type: string, format: uuid}
+        salary: {type: integer, format: int64}
+        schedule: {type: string}
+        startsAt: {type: string, examples: ['08:00:00']}
+        endsAt: {type: string, examples: ['20:00:00']}
+        workMode: {type: string, enum: [ON_SITE, REMOTE, HYBRID]}
+    Application:
+      type: object
+      required: [login, password, passwordConfirmation, fullname, phone, email, residencecountrycode, residenceCity, residenceStreet, residenceBuilding, passportSeries, passportNumber, passportIssuedBy, passportIssuedOn, birdhDate, nocriminal, role, prefferredhubid, higherEducation, employmentconditionsId]
+      properties:
+        login: {type: string, minLength: 4, maxLength: 30, pattern: '^[a-z][a-z0-9._-]{3,29}$'}
+        password: {type: string, minLength: 12, maxLength: 72, format: password, description: Не более 72 байт UTF-8.}
+        passwordConfirmation: {type: string, format: password}
+        fullname: {type: string, maxLength: 150}
+        phone: {type: string, pattern: '^\+?[0-9]{7,15}$'}
+        email: {type: string, format: email, maxLength: 254}
+        residencecountrycode: {type: string, enum: [RU, KZ, BY]}
+        residenceCity: {type: string, maxLength: 120}
+        residenceStreet: {type: string, maxLength: 160}
+        residenceBuilding: {type: string, maxLength: 30}
+        residenceApartment: {type: [string, 'null'], maxLength: 30}
+        passportSeries: {type: string, pattern: '^[0-9]{4}$'}
+        passportNumber: {type: string, pattern: '^[0-9]{6}$'}
+        passportIssuedBy: {type: string, maxLength: 250}
+        passportIssuedOn: {type: string, format: date}
+        birdhDate: {type: string, format: date, description: Дата рождения кандидата; полных лет должно быть не менее 18.}
+        nocriminal: {type: boolean}
+        role: {type: string, enum: [ADMIN, OPERATOR, COURIER, DRIVER]}
+        prefferredhubid: {type: string, format: uuid}
+        driverlisence: {type: [boolean, 'null'], description: Для водителя обязателен ответ.}
+        higherEducation: {type: boolean}
+        employmentconditionsId: {type: string, format: uuid}

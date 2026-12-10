@@ -1,0 +1,211 @@
+openapi: 3.1.0
+info:
+  title: DeliveryFlow — доставка и хабы
+  version: 1.0.0
+  description: |
+    Описывает текущие методы DeliveryController. Хабы при чтении подбираются
+    заново. Эти операции доступны без входа; Spring Security настроен для других разделов.
+servers:
+  - url: http://localhost:8081
+paths:
+  /api/v1/deliveries:
+    post:
+      summary: Зарегистрировать доставку
+      description: |
+        Новая доставка получает WAITING_FOR_ACCEPTANCE. Повтор sellerOrderId
+        с теми же данными возвращает существующую доставку, с другими — 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateDeliveryRequest'}
+      responses:
+        '201':
+          description: Доставка создана
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeliveryResponse'}
+        '200':
+          description: Повторный запрос с прежними данными
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeliveryResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Unsupported'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {description: Внутренняя ошибка, например при обращении к базе}
+  /api/v1/deliveries/{deliveryId}:
+    get:
+      summary: Получить карточку доставки
+      parameters:
+        - {$ref: '#/components/parameters/DeliveryId'}
+      responses:
+        '200':
+          description: Карточка доставки
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeliveryDetails'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {description: Внутренняя ошибка}
+  /api/v1/hubs:
+    get:
+      summary: Получить список хабов
+      responses:
+        '200':
+          description: Список хабов
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Hub'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {description: Внутренняя ошибка}
+  /api/v1/orders/{orderId}/deliveries:
+    get:
+      summary: Получить доставки заказа
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200':
+          description: Доставки по возрастанию sellerOrderId, список может быть пустым
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [orderId, items]
+                properties:
+                  orderId: {type: integer, format: int64}
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/DeliveryResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+components:
+  parameters:
+    DeliveryId:
+      name: deliveryId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  responses:
+    BadRequest:
+      description: Ошибка запроса или проверки полей
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    NotFound:
+      description: Доставка не найдена
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Conflict:
+      description: Другие данные для существующего sellerOrderId
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Unsupported:
+      description: Не найден хаб для страны и города
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Unavailable:
+      description: Не настроен главный хаб или недоступна БД
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+  schemas:
+    CreateDeliveryRequest:
+      type: object
+      additionalProperties: false
+      required: [orderId, sellerOrderId, sellerId, pickupContact, pickupAddress, recipient, deliveryAddress]
+      properties:
+        orderId: {type: integer, format: int64, minimum: 1}
+        sellerOrderId: {type: integer, format: int64, minimum: 1}
+        sellerId: {type: integer, format: int64, minimum: 1}
+        pickupContact: {$ref: '#/components/schemas/Contact'}
+        pickupAddress: {$ref: '#/components/schemas/Address'}
+        recipient: {$ref: '#/components/schemas/Contact'}
+        deliveryAddress: {$ref: '#/components/schemas/Address'}
+    DeliveryStatus:
+      type: string
+      enum: [WAITING_FOR_ACCEPTANCE, ACCEPTED_AT_ORIGIN_HUB, SORTING_AT_ORIGIN_HUB, WAITING_FOR_TRANSPORT, IN_TRANSIT_TO_DESTINATION_HUB, ACCEPTED_AT_DESTINATION_HUB, WAITING_FOR_COURIER, COURIER_ASSIGNED, OUT_FOR_DELIVERY, DELIVERED]
+    Address:
+      type: object
+      additionalProperties: false
+      required: [countryCode, city, street, building]
+      properties:
+        countryCode: {type: string, enum: [RU, KZ, BY]}
+        city: {type: string, enum: [MOSCOW, SAMARA, SAINT_PETERSBURG, YEKATERINBURG, KAZAN, VLADIVOSTOK]}
+        street: {type: string, minLength: 1, maxLength: 160, pattern: '\S'}
+        building: {type: string, minLength: 1, maxLength: 30, pattern: '\S'}
+        apartment: {type: [string, 'null'], maxLength: 30}
+    Contact:
+      type: object
+      additionalProperties: false
+      required: [name, phone]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 120, pattern: '\S'}
+        phone: {type: string, pattern: '^\+[1-9]\d{1,14}$'}
+    DeliveryResponse:
+      type: object
+      required: [deliveryId, orderId, sellerOrderId, sellerId, status, originHubId, destinationHubId, acceptedAt, acceptedBy, createdAt, updatedAt]
+      properties:
+        deliveryId: {type: string, format: uuid}
+        orderId: {type: integer, format: int64}
+        sellerOrderId: {type: integer, format: int64}
+        sellerId: {type: integer, format: int64}
+        status: {$ref: '#/components/schemas/DeliveryStatus'}
+        originHubId: {type: string, format: uuid}
+        destinationHubId: {type: string, format: uuid}
+        acceptedAt: {type: [string, 'null'], format: date-time}
+        acceptedBy: {type: [string, 'null']}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    Hub:
+      type: object
+      required: [hubId, name, type, address]
+      properties:
+        hubId: {type: string, format: uuid}
+        name: {type: string}
+        type: {type: string, enum: [MAIN_MOSCOW, REGIONAL]}
+        address: {$ref: '#/components/schemas/Address'}
+    Recipient:
+      type: object
+      required: [address, contact]
+      properties:
+        address: {$ref: '#/components/schemas/Address'}
+        contact: {$ref: '#/components/schemas/Contact'}
+    DeliveryDetails:
+      type: object
+      required: [deliveryId, orderId, sellerOrderId, status, AddressMainHub, AddressdestinationHub, receipent]
+      properties:
+        deliveryId: {type: string, format: uuid}
+        orderId: {type: integer, format: int64}
+        sellerOrderId: {type: integer, format: int64}
+        status: {$ref: '#/components/schemas/DeliveryStatus'}
+        AddressMainHub: {$ref: '#/components/schemas/Hub'}
+        AddressdestinationHub: {$ref: '#/components/schemas/Hub'}
+        receipent: {$ref: '#/components/schemas/Recipient'}
+    ApiError:
+      type: object
+      required: [timestamp, status, code, message, path, validationErrors, traceId]
+      properties:
+        timestamp: {type: string, format: date-time}
+        status: {type: integer}
+        code: {type: string}
+        message: {type: string}
+        path: {type: string}
+        validationErrors:
+          type: [array, 'null']
+          items:
+            type: object
+            properties:
+              field: {type: string}
+              message: {type: string}
+        traceId: {type: [string, 'null']}

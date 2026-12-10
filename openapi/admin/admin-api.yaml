@@ -1,0 +1,222 @@
+openapi: 3.1.0
+info:
+  title: DeliveryFlow — администратор, рассмотрение заявок
+  version: 1.0.0-draft
+  description: |
+    API администратора: список анкет, просмотр анкеты, одобрение и отказ.
+
+    Доступ разрешён действующему сотруднику с ролью ADMIN. Первый администратор
+    создаётся доверенным способом вне публичной регистрации.
+
+    При одобрении заявка сохраняется со статусом APPROVED, а сотруднику создаётся
+    активная учётная запись с выбранными ролью и хабом. Хеш пароля переносится
+    из заявки в учётную запись. JWT кандидата администратору не возвращается:
+    после одобрения сотрудник входит самостоятельно.
+
+    При отказе логин добавляется в rejected_logins, после чего анкета удаляется.
+    Логин с отказом нельзя использовать для новой регистрации. Решение и запись
+    задания на уведомление сохраняются в одной транзакции. Письмо отправляется
+    отдельно, после сохранения решения.
+servers:
+  - url: http://localhost:8081
+security:
+  - AdminBearer: []
+tags:
+  - name: Заявки кандидатов
+paths:
+  /api/v1/admin/staff-applications:
+    get:
+      tags: [Заявки кандидатов]
+      operationId: listStaffApplications
+      summary: Получить заявки, ожидающие рассмотрения
+      description: Возвращает список анкет со статусом PENDING_REVIEW; пустой список, если заявок нет.
+      responses:
+        '200':
+          description: Список ожидающих анкет.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/ApplicationSummary'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/staff-applications/{applicationId}:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    get:
+      tags: [Заявки кандидатов]
+      operationId: getStaffApplication
+      summary: Открыть анкету кандидата
+      description: |
+        Показывает ожидающую анкету и выбранные условия работы. Пароль,
+        подтверждение пароля и его хеш в ответ не включаются.
+      responses:
+        '200':
+          description: Данные анкеты для рассмотрения.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApplicationDetails'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/staff-applications/{applicationId}/approve:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    post:
+      tags: [Заявки кандидатов]
+      operationId: approveStaffApplication
+      summary: Принять кандидата
+      description: |
+        Только PENDING_REVIEW. В одной транзакции меняет статус анкеты на APPROVED,
+        создаёт активную учётную запись и задание на письмо о принятии.
+        Одновременные решения не должны создать несколько аккаунтов или писем.
+        Ответ подтверждает сохранение решения и постановку письма в очередь.
+      responses:
+        '204': {description: Кандидат принят, задание на письмо сохранено.}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/AlreadyDecided'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/staff-applications/{applicationId}/reject:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    post:
+      tags: [Заявки кандидатов]
+      operationId: rejectStaffApplication
+      summary: Отказать кандидату
+      description: |
+        Только PENDING_REVIEW. В одной транзакции сохраняет логин в
+        rejected_logins, создаёт задание на письмо об отказе и удаляет анкету.
+        После удаления повторное обращение по applicationId возвращает 404.
+        Одновременные решения не должны создать несколько заданий на письмо.
+        Ответ подтверждает сохранение решения и постановку письма в очередь.
+      responses:
+        '204': {description: Кандидату отказано, задание на письмо сохранено.}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/AlreadyDecided'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+components:
+  securitySchemes:
+    AdminBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Проверенный токен активного сотрудника с ролью ADMIN.
+  parameters:
+    ApplicationId:
+      name: applicationId
+      in: path
+      required: true
+      description: UUID анкеты.
+      schema: {type: string, format: uuid}
+  responses:
+    InvalidRequest:
+      description: Некорректный параметр запроса или пути.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Unauthorized:
+      description: JWT отсутствует, недействителен или срок его действия истёк.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Forbidden:
+      description: У сотрудника нет роли ADMIN или его учётная запись отключена.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    NotFound:
+      description: Заявка не найдена. При просмотре — также если заявка не ожидает рассмотрения.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    AlreadyDecided:
+      description: Заявка уже одобрена или одновременно обрабатывается другим решением.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Unavailable:
+      description: Не удалось сохранить или получить данные из-за временного сбоя.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+  schemas:
+    StaffRole:
+      type: string
+      enum: [OPERATOR, COURIER, DRIVER, ADMIN]
+    ApplicationSummary:
+      type: object
+      additionalProperties: false
+      required: [applicationId, fullName, login, requestedRole, preferredHubId, submittedAt]
+      properties:
+        applicationId: {type: string, format: uuid}
+        fullName: {type: string}
+        login: {type: string}
+        requestedRole: {$ref: '#/components/schemas/StaffRole'}
+        preferredHubId: {type: string, format: uuid}
+        submittedAt: {type: string, format: date-time}
+    ApplicationDetails:
+      type: object
+      additionalProperties: false
+      required: [applicationId, status, fullName, login, phone, email, countryCode, city, street, building, apartment, passportSeries, passportNumber, passportIssuedBy, passportIssuedOn, birthDate, noCriminalRecordCertificate, requestedRole, preferredHubId, hasDriverLicense, hasHigherEducation, submittedAt, acceptedConditions]
+      properties:
+        applicationId: {type: string, format: uuid}
+        status: {type: string, const: PENDING_REVIEW}
+        fullName: {type: string}
+        login: {type: string}
+        phone: {type: string}
+        email: {type: string}
+        countryCode: {type: string, enum: [RU, KZ, BY]}
+        city: {type: string}
+        street: {type: string}
+        building: {type: string}
+        apartment: {type: [string, 'null']}
+        passportSeries: {type: string}
+        passportNumber: {type: string}
+        passportIssuedBy: {type: string}
+        passportIssuedOn: {type: string, format: date}
+        birthDate: {type: string, format: date}
+        noCriminalRecordCertificate: {type: boolean}
+        requestedRole: {$ref: '#/components/schemas/StaffRole'}
+        preferredHubId: {type: string, format: uuid}
+        hasDriverLicense: {type: [boolean, 'null']}
+        hasHigherEducation: {type: boolean}
+        submittedAt: {type: string, format: date-time}
+        acceptedConditions:
+          type: object
+          required: [id, salary, schedule, startsAt, endsAt, workMode]
+          properties:
+            id: {type: string, format: uuid}
+            salary: {type: integer, format: int64}
+            schedule: {type: string}
+            startsAt: {type: string}
+            endsAt: {type: string}
+            workMode: {type: string, enum: [ON_SITE, REMOTE, HYBRID]}
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [timestamp, status, code, message, path, validationErrors, traceId]
+      properties:
+        timestamp: {type: string, format: date-time}
+        status: {type: integer}
+        code: {type: string}
+        message: {type: string}
+        path: {type: string}
+        validationErrors:
+          type: [array, 'null']
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: {type: string}
+              message: {type: string}
+        traceId: {type: [string, 'null']}

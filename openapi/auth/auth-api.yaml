@@ -1,0 +1,46 @@
+openapi: 3.1.0
+info:
+  title: DeliveryFlow — вход сотрудника
+  version: 1.0.0
+  description: Вход доступен только активным сотрудникам с учётной записью.
+servers:
+  - url: http://localhost:8081
+paths:
+  /api/v1/auth/login:
+    post:
+      summary: Войти по логину и паролю
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [login, password]
+              properties:
+                login: {type: string, minLength: 1, maxLength: 30}
+                password: {type: string, minLength: 1, maxLength: 128, format: password, description: 'Не более 72 байт UTF-8; более длинный пароль отклоняется с 401.'}
+      responses:
+        '200':
+          description: JWT сотрудника действует 900 секунд.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accessToken, tokenType, expiresInSeconds, employeeId, role, hubId]
+                properties:
+                  accessToken: {type: string}
+                  tokenType: {type: string, const: Bearer}
+                  expiresInSeconds: {type: integer, const: 900}
+                  employeeId: {type: string, format: uuid}
+                  role: {type: string, enum: [ADMIN, OPERATOR, COURIER, DRIVER]}
+                  hubId: {type: string, format: uuid}
+        '400': {description: Некорректный запрос или отсутствуют обязательные поля.}
+        '401':
+          description: Неверный логин или пароль, либо учётная запись неактивна.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message: {type: string}

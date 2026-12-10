@@ -1,0 +1,203 @@
+openapi: 3.1.0
+info:
+  title: DeliveryFlow — операции оператора
+  version: 1.0.0
+  description: |
+    Доступен активному сотруднику с ролью OPERATOR по JWT. Актуальный хаб
+    сотрудника определяется по учётной записи в базе данных.
+servers:
+  - url: http://localhost:8081
+security:
+  - OperatorBearer: []
+paths:
+  /api/v1/operator/deliveries:
+    get:
+      summary: Получить доставки по статусу
+      description: Возвращает доставки указанного статуса своего хаба, без пагинации. До отправки учитывается хаб отправления, после прибытия — хаб назначения; в пути список пуст.
+      parameters:
+        - name: status
+          in: query
+          required: true
+          schema: {$ref: '#/components/schemas/DeliveryStatus'}
+      responses:
+        '200':
+          description: Список доставок, может быть пустым
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/DeliveryResponse'}
+        '400':
+          description: Не указан status или значение enum неверное
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {description: Внутренняя ошибка}
+  /api/v1/operator/deliveries/{deliveryId}:
+    get:
+      summary: Получить карточку доставки своего хаба
+      parameters:
+        - {$ref: '#/components/parameters/DeliveryId'}
+      responses:
+        '200':
+          description: Карточка доставки
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeliveryDetails'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {description: Внутренняя ошибка, в том числе отсутствие найденного хаба}
+  /api/v1/operator/deliveries/{deliveryId}/acceptance:
+    post:
+      summary: Изменить состояние доставки
+      description: |
+        status передаётся как параметр запроса, JSON-тело не читается. Оператор
+        определяется по JWT; переданный operatorId игнорируется. Доставка должна
+        относиться к хабу оператора на текущем этапе, иначе возвращается 404.
+        ACCEPTED_AT_ORIGIN_HUB разрешён из WAITING_FOR_ACCEPTANCE;
+        его повтор при текущем ACCEPTED_AT_ORIGIN_HUB возвращает 200 без изменений.
+        SORTING_AT_ORIGIN_HUB разрешён после приёма. WAITING_FOR_TRANSPORT
+        разрешён после сортировки; если ID хабов совпадают, вместо него
+        устанавливается WAITING_FOR_COURIER. При первом приёме сохраняются
+        acceptedAt и acceptedBy с ID сотрудника из токена.
+        В текущем коде IllegalArgumentException и IllegalStateException не
+        преобразуются специальным обработчиком и дают внутреннюю ошибку.
+      parameters:
+        - {$ref: '#/components/parameters/DeliveryId'}
+        - name: operatorId
+          in: query
+          required: false
+          description: Устаревший параметр, игнорируется; ID оператора берётся из JWT.
+          schema: {type: string}
+        - name: status
+          in: query
+          required: false
+          description: Для успешного вызова обязателен один из трёх допустимых переходов.
+          schema: {$ref: '#/components/schemas/DeliveryStatus'}
+      responses:
+        '200': {description: Изменение или повтор приёма выполнены, тело отсутствует}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {description: Недопустимый переход, отсутствие нужных параметров или другая внутренняя ошибка}
+components:
+  securitySchemes:
+    OperatorBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    DeliveryId:
+      name: deliveryId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  responses:
+    Unauthorized:
+      description: Токен отсутствует, недействителен или просрочен.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Forbidden:
+      description: Недостаточно прав или учётная запись отключена.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    BadRequest:
+      description: Некорректный формат параметра
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    NotFound:
+      description: Доставка не найдена
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Unavailable:
+      description: База временно недоступна
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+  schemas:
+    DeliveryStatus:
+      type: string
+      enum: [WAITING_FOR_ACCEPTANCE, ACCEPTED_AT_ORIGIN_HUB, SORTING_AT_ORIGIN_HUB, WAITING_FOR_TRANSPORT, IN_TRANSIT_TO_DESTINATION_HUB, ACCEPTED_AT_DESTINATION_HUB, WAITING_FOR_COURIER, COURIER_ASSIGNED, OUT_FOR_DELIVERY, DELIVERED]
+    Address:
+      type: object
+      additionalProperties: false
+      required: [countryCode, city, street, building]
+      properties:
+        countryCode: {type: string, enum: [RU, KZ, BY]}
+        city: {type: string, enum: [MOSCOW, SAMARA, SAINT_PETERSBURG, YEKATERINBURG, KAZAN, VLADIVOSTOK]}
+        street: {type: string, minLength: 1, maxLength: 160, pattern: '\S'}
+        building: {type: string, minLength: 1, maxLength: 30, pattern: '\S'}
+        apartment: {type: [string, 'null'], maxLength: 30}
+    Contact:
+      type: object
+      additionalProperties: false
+      required: [name, phone]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 120, pattern: '\S'}
+        phone: {type: string, pattern: '^\+[1-9]\d{1,14}$'}
+    DeliveryResponse:
+      type: object
+      required: [deliveryId, orderId, sellerOrderId, sellerId, status, originHubId, destinationHubId, acceptedAt, acceptedBy, createdAt, updatedAt]
+      properties:
+        deliveryId: {type: string, format: uuid}
+        orderId: {type: integer, format: int64}
+        sellerOrderId: {type: integer, format: int64}
+        sellerId: {type: integer, format: int64}
+        status: {$ref: '#/components/schemas/DeliveryStatus'}
+        originHubId: {type: string, format: uuid}
+        destinationHubId: {type: string, format: uuid}
+        acceptedAt: {type: [string, 'null'], format: date-time}
+        acceptedBy: {type: [string, 'null']}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    Hub:
+      type: object
+      required: [hubId, name, type, address]
+      properties:
+        hubId: {type: string, format: uuid}
+        name: {type: string}
+        type: {type: string, enum: [MAIN_MOSCOW, REGIONAL]}
+        address: {$ref: '#/components/schemas/Address'}
+    Recipient:
+      type: object
+      required: [address, contact]
+      properties:
+        address: {$ref: '#/components/schemas/Address'}
+        contact: {$ref: '#/components/schemas/Contact'}
+    DeliveryDetails:
+      type: object
+      required: [deliveryId, orderId, sellerOrderId, status, AddressMainHub, AddressdestinationHub, receipent]
+      properties:
+        deliveryId: {type: string, format: uuid}
+        orderId: {type: integer, format: int64}
+        sellerOrderId: {type: integer, format: int64}
+        status: {$ref: '#/components/schemas/DeliveryStatus'}
+        AddressMainHub: {$ref: '#/components/schemas/Hub'}
+        AddressdestinationHub: {$ref: '#/components/schemas/Hub'}
+        receipent: {$ref: '#/components/schemas/Recipient'}
+    ApiError:
+      type: object
+      required: [timestamp, status, code, message, path, validationErrors, traceId]
+      properties:
+        timestamp: {type: string, format: date-time}
+        status: {type: integer}
+        code: {type: string}
+        message: {type: string}
+        path: {type: string}
+        validationErrors:
+          type: [array, 'null']
+          items:
+            type: object
+            properties:
+              field: {type: string}
+              message: {type: string}
+        traceId: {type: [string, 'null']}
