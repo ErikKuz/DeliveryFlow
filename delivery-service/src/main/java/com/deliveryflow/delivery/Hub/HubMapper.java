@@ -2,7 +2,7 @@ package com.deliveryflow.delivery.Hub;
 
 import java.util.Objects;
 
-import com.deliveryflow.delivery.Deliveries.Address;
+import com.deliveryflow.delivery.deliveries.Address;
 
 public final class HubMapper {
 

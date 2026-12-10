@@ -2,7 +2,7 @@ package com.deliveryflow.delivery.Order;
 
 import java.util.List;
 
-import com.deliveryflow.delivery.Deliveries.DeliveryResponse;
+import com.deliveryflow.delivery.deliveries.DeliveryResponse;
 
 public record OrderDeliveriesResponse(Long orderId, List<DeliveryResponse> items) {
 }

@@ -1,5 +1,6 @@
-package com.deliveryflow.delivery.Controller;
+package com.deliveryflow.delivery.deliveries;
 
+import java.util.List;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -10,18 +11,14 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.deliveryflow.delivery.Deliveries.CreateDeliveryRequest;
-import com.deliveryflow.delivery.Deliveries.CreateDeliveryResponse;
-import com.deliveryflow.delivery.Deliveries.DeliveryResponse;
 import com.deliveryflow.delivery.Exception.InvalidOrderIdException;
 import com.deliveryflow.delivery.Hub.InfoAboutHub;
 import com.deliveryflow.delivery.Order.InfoAboutDeliveryOrder;
 import com.deliveryflow.delivery.Order.OrderDeliveriesResponse;
-import com.deliveryflow.delivery.Service.DeliveryService;
 
 import jakarta.validation.Valid;
 
-@RestController 
+@RestController
 public class DeliveryController {
 
 
@@ -48,7 +45,7 @@ public class DeliveryController {
     }
 
     @GetMapping("/api/v1/hubs")
-    public ResponseEntity<java.util.List<InfoAboutHub>> showAllHubs(){
+    public ResponseEntity<List<InfoAboutHub>> showAllHubs(){
         return ResponseEntity.ok().body(DS.showAllHubs());
     }
 

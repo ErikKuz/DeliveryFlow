@@ -1,11 +1,10 @@
 package com.deliveryflow.delivery.Order;
 
-import com.deliveryflow.delivery.Deliveries.Address;
-import com.deliveryflow.delivery.Deliveries.Contact;
-import com.deliveryflow.delivery.Deliveries.DeliveriesEntity;
+import com.deliveryflow.delivery.deliveries.Address;
+import com.deliveryflow.delivery.deliveries.Contact;
+import com.deliveryflow.delivery.deliveries.DeliveriesEntity;
 import com.deliveryflow.delivery.Hub.HubEntity;
 import com.deliveryflow.delivery.Hub.HubMapper;
-import com.deliveryflow.delivery.InfoAboutReceipent;
 
 public final class OrderMapper {
 

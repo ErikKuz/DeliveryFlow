@@ -1,4 +1,4 @@
-package com.deliveryflow.delivery.Deliveries;
+package com.deliveryflow.delivery.deliveries;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;

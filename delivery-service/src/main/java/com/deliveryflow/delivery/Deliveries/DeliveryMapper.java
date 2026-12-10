@@ -1,7 +1,18 @@
-package com.deliveryflow.delivery.Deliveries;
+package com.deliveryflow.delivery.deliveries;
 
+import com.deliveryflow.delivery.Courier.AvailableDelivery;
 
 public class DeliveryMapper {
+    public static AvailableDelivery EntityTransformInAvailableDelivery(DeliveriesEntity entity){
+        return AvailableDelivery.builder()
+            .deliveryId(entity.getId())
+            .hubId(entity.getDestinationHubId())
+            .city(entity.getDeliveryCity())
+            .status(entity.getStatus())
+            .createdAt(entity.getCreatedAt())
+            .build();
+    }
+
     public static DeliveryResponse EntityTransformInResponse(DeliveriesEntity entity){
         return DeliveryResponse.builder()
             .deliveryId(entity.getId())

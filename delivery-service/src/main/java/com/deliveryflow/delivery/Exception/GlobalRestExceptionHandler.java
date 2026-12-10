@@ -19,11 +19,12 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import jakarta.servlet.http.HttpServletRequest;
 
 @RestControllerAdvice(
-    basePackages = "com.deliveryflow.delivery.Controller"
+    basePackages = {"com.deliveryflow.delivery.deliveries", "com.deliveryflow.delivery.operator"}
 )
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class GlobalRestExceptionHandler {
-    @ExceptionHandler(MethodArgumentNotValidException.class)
+
+	@ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiError> handleMethodArgumentNotValid(MethodArgumentNotValidException ex,
         HttpServletRequest request
     ) {
@@ -166,5 +167,37 @@ public class GlobalRestExceptionHandler {
                 null
             );
             return new ResponseEntity<>(apierror,HttpStatus.valueOf(404));
+    }
+
+    @ExceptionHandler(NotFoundDeliveryWaitApplicationException.class)
+    public ResponseEntity<ApiError> handleNotFoundDeliveryWaitApplicationException(
+        NotFoundDeliveryWaitApplicationException exception,
+        HttpServletRequest request){
+        ApiError apierror=new ApiError(
+            Instant.now(),
+            HttpStatus.BAD_REQUEST.value(),
+            "BAD_REQUEST",
+            exception.getMessage(),
+            request.getRequestURI(),
+            null,
+            null
+        );
+        return new ResponseEntity<>(apierror,HttpStatus.valueOf(400));
+    }
+
+    @ExceptionHandler(NotFoundStaffApplicationException.class)
+    public ResponseEntity<ApiError> handleNotFoundStaffApplicationException(
+        NotFoundStaffApplicationException exception,HttpServletRequest request
+    ){
+        ApiError error=new ApiError(
+            Instant.now(),
+            HttpStatus.NOT_FOUND.value(),
+            "NOT_FOUND",
+            exception.getMessage(),
+            request.getRequestURI(),
+            null,
+            null
+        );
+        return new ResponseEntity<>(error,HttpStatus.valueOf(404));
     }
 }

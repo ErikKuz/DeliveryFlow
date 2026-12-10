@@ -1,4 +1,4 @@
-package com.deliveryflow.delivery.Deliveries;
+package com.deliveryflow.delivery.deliveries;
 
 import java.util.UUID;
 
@@ -21,12 +21,12 @@ public record CreateDeliveryRequest(
     Contact pickupContact,
     @NotNull
     @Valid
-    Address pickupAddress,
+    Address pickupAddress,//место забора
     @NotNull
     @Valid
     Contact recipient,
     @NotNull
     @Valid
-    Address deliveryAddress
+    Address deliveryAddress//место доставки
 
 ){}

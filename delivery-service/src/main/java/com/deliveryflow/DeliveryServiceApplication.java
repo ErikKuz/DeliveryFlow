@@ -1,4 +1,4 @@
-package com.deliveryflow.delivery;
+package com.deliveryflow;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;

@@ -1,4 +1,4 @@
-package com.deliveryflow.delivery.Deliveries;
+package com.deliveryflow.delivery.deliveries;
 
 import java.time.OffsetDateTime;
 import java.util.UUID;
@@ -6,7 +6,7 @@ import java.util.UUID;
 
 import lombok.Builder;
 
-@Builder 
+@Builder
 public record DeliveryResponse(
     UUID deliveryId,
     Long orderId,
@@ -20,5 +20,5 @@ public record DeliveryResponse(
     OffsetDateTime createdAt,
     OffsetDateTime updatedAt
 ) {
-    
+
 }

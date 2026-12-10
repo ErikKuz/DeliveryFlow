@@ -1,4 +1,4 @@
-package com.deliveryflow.delivery.Deliveries;
+package com.deliveryflow.delivery.deliveries;
 
 import java.time.OffsetDateTime;
 import java.util.Objects;
@@ -8,6 +8,9 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
 import org.hibernate.type.SqlTypes;
+
+import com.deliveryflow.delivery.Hub.CityCode;
+import com.deliveryflow.delivery.Hub.CountryCodeType;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -55,10 +58,12 @@ public class DeliveriesEntity {
 
     @JdbcTypeCode(SqlTypes.CHAR)
     @Column(name = "pickup_country_code", nullable = false, length = 2, columnDefinition = "char(2)")
-    private String pickupCountryCode;
+    @Enumerated(EnumType.STRING)
+    private CountryCodeType pickupCountryCode;
 
     @Column(name = "pickup_city", nullable = false, length = 120)
-    private String pickupCity;
+    @Enumerated(EnumType.STRING)
+    private CityCode pickupCity;
 
     @Column(name = "pickup_street", nullable = false, length = 160)
     private String pickupStreet;
@@ -77,10 +82,12 @@ public class DeliveriesEntity {
 
     @JdbcTypeCode(SqlTypes.CHAR)
     @Column(name = "delivery_country_code", nullable = false, length = 2, columnDefinition = "char(2)")
-    private String deliveryCountryCode;
+    @Enumerated(EnumType.STRING)
+    private CountryCodeType deliveryCountryCode;
 
     @Column(name = "delivery_city", nullable = false, length = 120)
-    private String deliveryCity;
+    @Enumerated(EnumType.STRING)
+    private CityCode deliveryCity;
 
     @Column(name = "delivery_street", nullable = false, length = 160)
     private String deliveryStreet;
@@ -111,6 +118,9 @@ public class DeliveriesEntity {
     @Column(name = "courier_id")
     private UUID courierId;
 
+    @Column(name = "delivered_at")
+    private OffsetDateTime deliveredAt;
+
     @Version
     @Column(name = "version", nullable = false)
     private Long version;
@@ -123,7 +133,7 @@ public class DeliveriesEntity {
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
 
-    @Override 
+    @Override
     public boolean equals(Object other){
         if (this == other) {
             return true;
@@ -132,17 +142,17 @@ public class DeliveriesEntity {
             return false;
         }
 
-        if (!Objects.equals(this.orderId, entity.getOrderId()) 
-            || !Objects.equals(this.sellerOrderId, entity.getSellerOrderId()) 
-            || !Objects.equals(this.sellerId, entity.getSellerId()) 
-            || !Objects.equals(this.pickupContactName, entity.getPickupContactName()) 
-            || !Objects.equals(this.pickupContactPhone, entity.getPickupContactPhone()) 
-            || !Objects.equals(this.pickupCountryCode, entity.getPickupCountryCode()) 
-            || !Objects.equals(this.pickupCity, entity.getPickupCity()) 
-            || !Objects.equals(this.pickupStreet, entity.getPickupStreet()) 
-            || !Objects.equals(this.pickupBuilding, entity.getPickupBuilding()) 
-            || !Objects.equals(this.pickupApartment, entity.getPickupApartment()) 
-            || !Objects.equals(this.recipientName, entity.getRecipientName()) 
+        if (!Objects.equals(this.orderId, entity.getOrderId())
+            || !Objects.equals(this.sellerOrderId, entity.getSellerOrderId())
+            || !Objects.equals(this.sellerId, entity.getSellerId())
+            || !Objects.equals(this.pickupContactName, entity.getPickupContactName())
+            || !Objects.equals(this.pickupContactPhone, entity.getPickupContactPhone())
+            || !Objects.equals(this.pickupCountryCode, entity.getPickupCountryCode())
+            || !Objects.equals(this.pickupCity, entity.getPickupCity())
+            || !Objects.equals(this.pickupStreet, entity.getPickupStreet())
+            || !Objects.equals(this.pickupBuilding, entity.getPickupBuilding())
+            || !Objects.equals(this.pickupApartment, entity.getPickupApartment())
+            || !Objects.equals(this.recipientName, entity.getRecipientName())
             || !Objects.equals(this.recipientPhone, entity.getRecipientPhone())
             || !Objects.equals(this.deliveryCountryCode, entity.getDeliveryCountryCode())
             || !Objects.equals(this.deliveryCity, entity.getDeliveryCity())
@@ -150,8 +160,7 @@ public class DeliveriesEntity {
             || !Objects.equals(this.deliveryBuilding, entity.getDeliveryBuilding())
             || !Objects.equals(this.deliveryApartment, entity.getDeliveryApartment())
         )return false;
-        
+
         return true;
     }
 }
-

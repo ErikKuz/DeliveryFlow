@@ -1,0 +1,110 @@
+package com.deliveryflow.delivery;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.lang.reflect.Proxy;
+import java.time.LocalTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import com.deliveryflow.auth.EmploymentCondition.EmploymentConditionEntity;
+import com.deliveryflow.auth.EmploymentCondition.EmploymentConditionRepository;
+import com.deliveryflow.auth.Exception.AuthRestExceptionHandler;
+import com.deliveryflow.auth.controller.AuthController;
+import com.deliveryflow.auth.model.StaffRole;
+import com.deliveryflow.auth.model.WorkMode;
+import com.deliveryflow.auth.service.AuthService;
+
+class EmploymentConditionsHttpTest {
+    private static final String PATH = "/api/v1/auth/employment-conditions";
+
+    @Test
+    void returnsContractResponseWithMultipleOptions() throws Exception {
+        UUID hubId = UUID.randomUUID();
+        UUID firstId = UUID.randomUUID();
+        MockMvc mvc = mvc(Optional.of("SAMARA"), List.of(
+            condition(firstId, "2/2"), condition(UUID.randomUUID(), "5/2")
+        ));
+
+        mvc.perform(get(PATH)
+                .param("requestedRole", "OPERATOR")
+                .param("preferredHubId", hubId.toString()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.requestedRole").value("OPERATOR"))
+            .andExpect(jsonPath("$.hubId").value(hubId.toString()))
+            .andExpect(jsonPath("$.hubCity").value("SAMARA"))
+            .andExpect(jsonPath("$.conditionsVersion").value(2))
+            .andExpect(jsonPath("$.options.length()").value(2))
+            .andExpect(jsonPath("$.options[0].employmentconditionsId").value(firstId.toString()))
+            .andExpect(jsonPath("$.options[0].workwithgraphics").value("2/2"))
+            .andExpect(jsonPath("$.options[0].workdayStartsAt").value("08:00"));
+    }
+
+    @Test
+    void distinguishesInvalidQueryMissingHubAndUnavailableConditions() throws Exception {
+        UUID hubId = UUID.randomUUID();
+
+        mvc(Optional.of("SAMARA"), List.of())
+            .perform(get(PATH).param("requestedRole", "OPERATOR"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+        mvc(Optional.of("SAMARA"), List.of())
+            .perform(get(PATH).param("requestedRole", "OPERATOR")
+                .param("preferredHubId", "not-a-uuid"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+        mvc(Optional.empty(), List.of())
+            .perform(get(PATH).param("requestedRole", "OPERATOR")
+                .param("preferredHubId", hubId.toString()))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.code").value("HUB_NOT_FOUND"));
+
+        mvc(Optional.of("SAMARA"), List.of())
+            .perform(get(PATH).param("requestedRole", "OPERATOR")
+                .param("preferredHubId", hubId.toString()))
+            .andExpect(status().isUnprocessableEntity())
+            .andExpect(jsonPath("$.code").value("CONDITIONS_NOT_AVAILABLE"))
+            .andExpect(jsonPath("$.path").value(PATH));
+    }
+
+    private MockMvc mvc(Optional<String> city, List<EmploymentConditionEntity> rows) {
+        EmploymentConditionRepository repository = (EmploymentConditionRepository) Proxy.newProxyInstance(
+            EmploymentConditionRepository.class.getClassLoader(),
+            new Class<?>[] {EmploymentConditionRepository.class},
+            (proxy, method, args) -> {
+                if (method.getName().equals(
+                    "findByRoleAndHubIdAndActiveTrueOrderByConditionsVersionDescIdAsc"
+                )) {
+                    return rows;
+                }
+                throw new UnsupportedOperationException(method.getName());
+            }
+        );
+        AuthService service = new AuthService(repository, id -> city, null, null, null, null, null);
+        return MockMvcBuilders.standaloneSetup(new AuthController(service))
+            .setControllerAdvice(new AuthRestExceptionHandler())
+            .build();
+    }
+
+    private EmploymentConditionEntity condition(UUID id, String schedule) {
+        EmploymentConditionEntity condition = new EmploymentConditionEntity();
+        condition.setId(id);
+        condition.setRole(StaffRole.OPERATOR);
+        condition.setMonthlySalaryRub(65_000L);
+        condition.setWorkwithgraphics(schedule);
+        condition.setWorkdayStartsAt(LocalTime.of(8, 0));
+        condition.setWorkdayEndsAt(LocalTime.of(20, 0));
+        condition.setWorkMode(WorkMode.ON_SITE);
+        condition.setConditionsVersion(2);
+        return condition;
+    }
+}
