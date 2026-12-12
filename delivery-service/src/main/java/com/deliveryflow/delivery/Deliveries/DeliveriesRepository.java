@@ -24,6 +24,14 @@ public interface DeliveriesRepository extends JpaRepository<DeliveriesEntity,UUI
             UUID destinationHubId,
             org.springframework.data.domain.Pageable pageable
     );
+    @org.springframework.data.jpa.repository.Query(
+        "SELECT d FROM DeliveriesEntity d WHERE d.status = :status AND d.originHubId = :hubId " +
+        "AND d.destinationHubId <> d.originHubId AND NOT EXISTS " +
+        "(SELECT t.deliveryId FROM DriverDeliveryEntity t WHERE t.deliveryId = d.id) ORDER BY d.createdAt, d.id")
+    org.springframework.data.domain.Page<DeliveriesEntity> findAvailableForDriver(
+        @org.springframework.data.repository.query.Param("status") DeliveryStatus status,
+        @org.springframework.data.repository.query.Param("hubId") UUID hubId,
+        org.springframework.data.domain.Pageable pageable);
     //void ChangeStatusById(DeliveryStatus status,UUID deliveryId);
 
 }

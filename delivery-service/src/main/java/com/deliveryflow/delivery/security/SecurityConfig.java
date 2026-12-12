@@ -98,6 +98,7 @@ public class SecurityConfig {
                 .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                 .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                 .requestMatchers("/api/v1/courier/**").hasRole("COURIER")
+                .requestMatchers("/api/v1/driver/**").hasRole("DRIVER")
                 .requestMatchers("/api/v1/operator/**").hasRole("OPERATOR")
                 // Сохраняем текущий публичный контракт DeliveryController.
                 .requestMatchers("/api/v1/deliveries/**", "/api/v1/hubs", "/api/v1/orders/**").permitAll()

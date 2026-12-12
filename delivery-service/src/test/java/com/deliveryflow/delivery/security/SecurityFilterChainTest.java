@@ -95,6 +95,10 @@ class SecurityFilterChainTest {
         String token = token();
         mvc.perform(get("/api/v1/admin/test").header("Authorization", "Bearer " + token)).andExpect(status().isOk());
         mvc.perform(get("/api/v1/courier/test").header("Authorization", "Bearer " + token)).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mvc.perform(get("/api/v1/driver/test").header("Authorization", "Bearer " + token)).andExpect(status().isForbidden());
+        ROLE.set(StaffRole.DRIVER);
+        mvc.perform(get("/api/v1/driver/test").header("Authorization", "Bearer " + token)).andExpect(status().isOk());
+        ROLE.set(StaffRole.ADMIN);
         ACTIVE.set(false);
         mvc.perform(get("/api/v1/admin/test").header("Authorization", "Bearer " + token)).andExpect(status().isForbidden()).andExpect(jsonPath("$.status").value(403));
         ACTIVE.set(true);
@@ -218,6 +222,6 @@ class SecurityFilterChainTest {
     }
     @RestController
     static class Endpoints {
-        @GetMapping({"/api/v1/admin/test", "/api/v1/courier/test"}) String test() { return "ok"; }
+        @GetMapping({"/api/v1/admin/test", "/api/v1/courier/test", "/api/v1/driver/test"}) String test() { return "ok"; }
     }
 }

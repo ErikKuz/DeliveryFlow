@@ -1,0 +1,358 @@
+openapi: 3.1.0
+info:
+  title: DeliveryFlow — междугородняя доставка водителем
+  version: 1.0.0-draft
+  description: |
+    Контракт операций водителя и подтверждения передачи оператором.
+    Один рейс в этой версии перевозит одну доставку из главного хаба в другой хаб.
+    Для доставки внутри города используется существующий сценарий курьера.
+
+    После сортировки доставка со статусом WAITING_FOR_TRANSPORT появляется
+    в ленте доступных заданий водителя. Водитель берёт задание и сообщает,
+    что забрал товар. Оператор главного хаба подтверждает передачу товара;
+    только после этого доставка получает статус IN_TRANSIT_TO_DESTINATION_HUB.
+    Прибыв, водитель сообщает об этом, а оператор хаба назначения подтверждает
+    физический приём. После приёма доставка получает WAITING_FOR_COURIER и
+    становится доступной курьерам хаба назначения.
+
+    ID сотрудников и их актуальные роли и хабы определяются сервером по JWT
+    и учётной записи, а не передаются клиентом. В ленте водителя нет адреса
+    и телефона конечного получателя. В этой версии выбор и учёт машины,
+    обратный рейс и начисления не описаны.
+servers:
+  - url: http://localhost:8081
+security:
+  - DriverBearer: []
+tags:
+  - name: Задания водителя
+  - name: Передача товара оператором
+paths:
+  /api/v1/driver/deliveries/available:
+    get:
+      tags: [Задания водителя]
+      operationId: listAvailableDriverDeliveries
+      summary: Получить доступные задания из главного хаба
+      description: |
+        Возвращает неназначенные доставки WAITING_FOR_TRANSPORT, направленные
+        из главного хаба в другой хаб. Доступ разрешён активному водителю,
+        прикреплённому к главному хабу. Пустая страница возвращается с 200.
+        Порядок: по createdAt по возрастанию, затем по deliveryId.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Страница доступных заданий.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AvailableDeliveryPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/driver/deliveries/mine:
+    get:
+      tags: [Задания водителя]
+      operationId: listMyDriverDeliveries
+      summary: Получить свои незавершённые задания
+      description: |
+        Возвращает задания текущего водителя до подтверждения приёма
+        оператором хаба назначения, включая задания в ожидании подтверждений.
+        При отсутствии заданий возвращает пустой массив с 200.
+      responses:
+        '200':
+          description: Список заданий водителя.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/DriverDelivery'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/driver/deliveries/{deliveryId}:
+    parameters:
+      - $ref: '#/components/parameters/DeliveryId'
+    get:
+      tags: [Задания водителя]
+      operationId: getMyDriverDelivery
+      summary: Получить своё задание
+      description: |
+        Возвращает задание, назначенное текущему водителю, в том числе после
+        подтверждения приёма в хабе назначения. Чужое или отсутствующее — 404.
+      responses:
+        '200': {$ref: '#/components/responses/DriverDelivery'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/driver/deliveries/{deliveryId}/claim:
+    parameters:
+      - $ref: '#/components/parameters/DeliveryId'
+    post:
+      tags: [Задания водителя]
+      operationId: claimDriverDelivery
+      summary: Взять доступное задание
+      description: |
+        Атомарно назначает текущего водителя неназначенной доставке
+        WAITING_FOR_TRANSPORT. Два водителя не могут взять одно задание.
+        При успехе этап задания DRIVER_ASSIGNED; статус доставки остаётся
+        WAITING_FOR_TRANSPORT. Повтор того же водителя на этом этапе — 200
+        без второго назначения; если задание уже взял другой водитель или
+        состояние не подходит — 409. После следующего этапа повтор — 409.
+      responses:
+        '200': {$ref: '#/components/responses/DriverDelivery'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/driver/deliveries/{deliveryId}/pickup:
+    parameters:
+      - $ref: '#/components/parameters/DeliveryId'
+    post:
+      tags: [Задания водителя]
+      operationId: reportPickup
+      summary: Сообщить, что водитель забрал товар
+      description: |
+        Назначенный водитель сообщает о получении товара в главном хабе.
+        Этап DRIVER_ASSIGNED меняется на PICKUP_REPORTED, но статус доставки
+        остаётся WAITING_FOR_TRANSPORT до подтверждения оператора. Повтор
+        на этапе PICKUP_REPORTED тем же водителем возвращает 200 без изменений;
+        повтор после следующего этапа или неверный переход — 409. Чужое задание — 404.
+      responses:
+        '200': {$ref: '#/components/responses/DriverDelivery'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/driver/deliveries/{deliveryId}/arrive:
+    parameters:
+      - $ref: '#/components/parameters/DeliveryId'
+    post:
+      tags: [Задания водителя]
+      operationId: reportArrival
+      summary: Сообщить о прибытии в хаб назначения
+      description: |
+        Только назначенный водитель после подтверждения передачи оператором
+        главного хаба может сообщить о прибытии. Этап IN_TRANSIT меняется на
+        ARRIVAL_REPORTED, а доставка остаётся IN_TRANSIT_TO_DESTINATION_HUB до
+        подтверждения оператора назначения. Повтор тем же водителем на этапе
+        ARRIVAL_REPORTED — 200 без изменений, после следующего этапа — 409.
+        Иной неверный переход — 409; чужое задание — 404.
+      responses:
+        '200': {$ref: '#/components/responses/DriverDelivery'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/operator/driver-deliveries/pickups:
+    get:
+      tags: [Передача товара оператором]
+      operationId: listPickupsToConfirm
+      summary: Получить передачи водителям, ожидающие подтверждения
+      description: |
+        Только оператор главного хаба. Возвращает задания этапа PICKUP_REPORTED
+        из своего хаба. Пустой список возвращается с 200.
+      security:
+        - OperatorBearer: []
+      responses:
+        '200': {$ref: '#/components/responses/OperatorDeliveryList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/operator/driver-deliveries/{deliveryId}/confirm-pickup:
+    parameters:
+      - $ref: '#/components/parameters/DeliveryId'
+    post:
+      tags: [Передача товара оператором]
+      operationId: confirmDriverPickup
+      summary: Подтвердить передачу товара водителю
+      description: |
+        Оператор главного хаба подтверждает передачу по заявлению назначенного
+        водителя. Из PICKUP_REPORTED задание переходит в IN_TRANSIT, доставка —
+        в IN_TRANSIT_TO_DESTINATION_HUB. Сервер сохраняет ID оператора и время.
+        Повтор пока этап IN_TRANSIT — 200 без перезаписи данных подтверждения;
+        после следующего этапа или при неверном состоянии — 409. Чужой хаб — 404.
+      security:
+        - OperatorBearer: []
+      responses:
+        '200': {$ref: '#/components/responses/DriverDelivery'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/operator/driver-deliveries/arrivals:
+    get:
+      tags: [Передача товара оператором]
+      operationId: listArrivalsToConfirm
+      summary: Получить поступления от водителей, ожидающие приёма
+      description: |
+        Возвращает задания этапа ARRIVAL_REPORTED, предназначенные хабу
+        текущего оператора. Пустой список возвращается с 200.
+      security:
+        - OperatorBearer: []
+      responses:
+        '200': {$ref: '#/components/responses/OperatorDeliveryList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/operator/driver-deliveries/{deliveryId}/confirm-arrival:
+    parameters:
+      - $ref: '#/components/parameters/DeliveryId'
+    post:
+      tags: [Передача товара оператором]
+      operationId: confirmDriverArrival
+      summary: Подтвердить приём товара в хабе назначения
+      description: |
+        Только оператор хаба назначения подтверждает физический приём после
+        сообщения водителя о прибытии. Этап ARRIVAL_REPORTED меняется на
+        RECEIVED_AT_DESTINATION, статус доставки — на WAITING_FOR_COURIER.
+        Сервер сохраняет ID оператора и время. Повтор при том же этапе задания
+        возвращает 200 без перезаписи подтверждения и без изменения последующих
+        статусов доставки. Если этап не подходит — 409; чужой хаб — 404.
+      security:
+        - OperatorBearer: []
+      responses:
+        '200': {$ref: '#/components/responses/DriverDelivery'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+components:
+  securitySchemes:
+    DriverBearer: {type: http, scheme: bearer, bearerFormat: JWT}
+    OperatorBearer: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    DeliveryId:
+      name: deliveryId
+      in: path
+      required: true
+      description: UUID доставки.
+      schema: {type: string, format: uuid}
+    Page:
+      name: page
+      in: query
+      description: Номер страницы, начиная с нуля.
+      schema: {type: integer, minimum: 0, default: 0}
+    Size:
+      name: size
+      in: query
+      description: Количество заданий на странице.
+      schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+  responses:
+    DriverDelivery:
+      description: Текущее задание и состояние доставки.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/DriverDelivery'}
+    OperatorDeliveryList:
+      description: Список передач, ожидающих подтверждения.
+      content:
+        application/json:
+          schema:
+            type: array
+            items: {$ref: '#/components/schemas/DriverDelivery'}
+    BadRequest:
+      description: Неверный UUID или параметр страницы.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Unauthorized:
+      description: Токен отсутствует, недействителен или просрочен.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Forbidden:
+      description: Нет нужной роли, учётная запись отключена или водитель не прикреплён к главному хабу.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    NotFound:
+      description: Доставка или задание не найдено либо недоступно сотруднику.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Conflict:
+      description: Задание занято или текущий этап не допускает действие.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Unavailable:
+      description: Сервис или база данных временно недоступны.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+  schemas:
+    AvailableDelivery:
+      type: object
+      additionalProperties: false
+      required: [deliveryId, originHubId, destinationHubId, destinationCity, createdAt]
+      properties:
+        deliveryId: {type: string, format: uuid}
+        originHubId: {type: string, format: uuid}
+        destinationHubId: {type: string, format: uuid}
+        destinationCity: {type: string, description: Код города хаба назначения.}
+        createdAt: {type: string, format: date-time}
+    AvailableDeliveryPage:
+      type: object
+      additionalProperties: false
+      required: [page, size, totalItems, totalPages, items]
+      properties:
+        page: {type: integer, minimum: 0}
+        size: {type: integer, minimum: 1, maximum: 100}
+        totalItems: {type: integer, format: int64, minimum: 0}
+        totalPages: {type: integer, minimum: 0}
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/AvailableDelivery'}
+    DriverDelivery:
+      type: object
+      additionalProperties: false
+      required: [deliveryId, driverId, originHubId, destinationHubId, destinationCity, stage, deliveryStatus, pickupConfirmedBy, pickupConfirmedAt, arrivalConfirmedBy, arrivalConfirmedAt]
+      properties:
+        deliveryId: {type: string, format: uuid}
+        driverId: {type: string, format: uuid}
+        originHubId: {type: string, format: uuid}
+        destinationHubId: {type: string, format: uuid}
+        destinationCity: {type: string, description: Код города хаба назначения.}
+        stage:
+          type: string
+          description: Этап перевозки; это отдельное значение от статуса доставки.
+          enum: [DRIVER_ASSIGNED, PICKUP_REPORTED, IN_TRANSIT, ARRIVAL_REPORTED, RECEIVED_AT_DESTINATION]
+        deliveryStatus:
+          type: string
+          description: Актуальный статус доставки, в том числе после передачи курьеру.
+          enum: [WAITING_FOR_TRANSPORT, IN_TRANSIT_TO_DESTINATION_HUB, WAITING_FOR_COURIER, COURIER_ASSIGNED, OUT_FOR_DELIVERY, DELIVERED]
+        pickupConfirmedBy: {type: [string, 'null'], format: uuid}
+        pickupConfirmedAt: {type: [string, 'null'], format: date-time}
+        arrivalConfirmedBy: {type: [string, 'null'], format: uuid}
+        arrivalConfirmedAt: {type: [string, 'null'], format: date-time}
+    ApiError:
+      type: object
+      required: [timestamp, status, code, message, path, validationErrors, traceId]
+      properties:
+        timestamp: {type: string, format: date-time}
+        status: {type: integer}
+        code: {type: string}
+        message: {type: string}
+        path: {type: string}
+        validationErrors:
+          type: [array, 'null']
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: {type: string}
+              message: {type: string}
+        traceId: {type: [string, 'null']}
