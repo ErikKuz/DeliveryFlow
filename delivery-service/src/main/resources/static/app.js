@@ -1,5 +1,5 @@
 const $ = selector => document.querySelector(selector);
-const titles = {overview:'Главная', register:'Стать сотрудником', deliveries:'Доставки', courier:'Курьер', operator:'Оператор', admin:'Администратор'};
+const titles = {overview:'Главная', register:'Стать сотрудником', deliveries:'Доставки', courier:'Курьер', driver:'Водитель', operator:'Оператор', admin:'Администратор'};
 let session = null;
 let currentPage = 0;
 let totalPages = 0;
@@ -18,6 +18,7 @@ document.querySelectorAll('[data-go]').forEach(el => el.addEventListener('click'
 function displaySession() {
   $('#session-label').textContent = session ? `${session.role} · ${session.employeeId}` : 'Вы не вошли';
   $('#logout').hidden = !session;
+  resetDriverViews();
 }
 function notice(message, error = false) {
   const box = $('#notice'); box.textContent = message; box.classList.toggle('error', error); box.hidden = false;
@@ -39,7 +40,7 @@ function value(form, name) { return new FormData(form).get(name).trim(); }
 
 $('#login-form').addEventListener('submit', event => { event.preventDefault(); run(async () => {
   const form = event.currentTarget;
-  session = null; sessionStorage.removeItem('deliveryflow-session');
+  session = null; sessionStorage.removeItem('deliveryflow-session'); displaySession();
   const result = await api('/api/v1/auth/login', {method:'POST', body:JSON.stringify({login:value(form,'login'), password:new FormData(form).get('password')})});
   session = result; sessionStorage.setItem('deliveryflow-session', JSON.stringify(result)); form.reset(); displaySession(); notice('Вход выполнен. Выберите свой рабочий раздел.');
 }); });
@@ -150,6 +151,90 @@ $('#load-mine').addEventListener('click',()=>run(loadMine));
 $('#courier-detail').addEventListener('submit',e=>{e.preventDefault();run(async()=>showResult('#courier-result',await api(`/api/v1/courier/deliveries/${encodeURIComponent(value(e.currentTarget,'id'))}`)));});
 $('#previous').addEventListener('click',()=>run(()=>loadAvailable(currentPage-1)));
 $('#next').addEventListener('click',()=>run(()=>loadAvailable(currentPage+1)));
+
+function resetDriverViews() {
+  const driver=$('#driver-list'), handover=$('#operator-handover-list');
+  driver.replaceChildren(); handover.replaceChildren();
+  const driverEmpty=document.createElement('div');driverEmpty.className='empty';driverEmpty.textContent='Выберите список заданий.';driver.append(driverEmpty);
+  const handoverEmpty=document.createElement('div');handoverEmpty.className='empty';handoverEmpty.textContent='Выберите список передач.';handover.append(handoverEmpty);
+  $('#driver-pagination').hidden=true;$('#driver-details').hidden=true;
+}
+const driverStageNames = {
+  DRIVER_ASSIGNED:'Задание взято — заберите товар в главном хабе',
+  PICKUP_REPORTED:'Ожидается подтверждение выдачи оператором',
+  IN_TRANSIT:'В пути к хабу назначения',
+  ARRIVAL_REPORTED:'Ожидается приём товара оператором',
+  RECEIVED_AT_DESTINATION:'Товар принят в хабе назначения'
+};
+let driverPage=0, driverPages=0;
+function taskCity(item) { return cities[item.destinationCity] || item.destinationCity || 'Город не указан'; }
+function taskCard(item, description) {
+  const card=document.createElement('article');card.className='delivery-card';
+  const info=document.createElement('div'),title=document.createElement('strong'),state=document.createElement('small'),id=document.createElement('small');
+  title.textContent='Доставка в город ' + taskCity(item);state.textContent=description;id.textContent='ID доставки: ' + item.deliveryId;
+  info.append(title,state,id);card.append(info);return card;
+}
+function showDriverDetails(item) {
+  const box=$('#driver-details');box.replaceChildren();box.hidden=false;
+  const title=document.createElement('h3');title.textContent='Сведения о задании';box.append(title);
+  const details=[['Город назначения',taskCity(item)],['Этап',driverStageNames[item.stage] || item.stage],['ID доставки',item.deliveryId],['ID хаба отправления',item.originHubId],['ID хаба назначения',item.destinationHubId]];
+  for(const [name,value] of details){const row=document.createElement('p');row.textContent=name+': '+value;box.append(row);}
+}
+function renderDriver(items, available) {
+  const list=$('#driver-list');list.replaceChildren();$('#driver-details').hidden=true;
+  if(!items.length){const empty=document.createElement('div');empty.className='empty';empty.textContent=available?'Доступных заданий пока нет.':'У вас пока нет активных заданий.';list.append(empty);return;}
+  for(const item of items){
+    const card=taskCard(item,available?'Ожидает водителя':(driverStageNames[item.stage] || item.stage));
+    const actions=document.createElement('div');actions.className='delivery-actions';
+    if(available) actions.append(button('Взять задание',()=>driverAction(item.deliveryId,'claim'),'primary'));
+    else {
+      actions.append(button('Подробнее',()=>showDriverDetails(item)));
+      if(item.stage==='DRIVER_ASSIGNED') actions.append(button('Забрал товар',()=>driverAction(item.deliveryId,'pickup'),'primary'));
+      if(item.stage==='IN_TRANSIT') actions.append(button('Прибыл в хаб',()=>driverAction(item.deliveryId,'arrive'),'primary'));
+    }
+    card.append(actions);list.append(card);
+  }
+}
+async function loadDriverAvailable(page=0){
+  const result=await api('/api/v1/driver/deliveries/available?page='+page+'&size=10');
+  driverPage=result.page;driverPages=result.totalPages;renderDriver(result.items,true);$('#driver-pagination').hidden=false;
+  $('#driver-page-info').textContent='Страница '+(driverPages?driverPage+1:0)+' из '+driverPages+' · всего '+result.totalItems;
+  $('#driver-previous').disabled=driverPage===0;$('#driver-next').disabled=driverPage+1>=driverPages;
+}
+async function loadDriverMine(){const items=await api('/api/v1/driver/deliveries/mine');renderDriver(items,false);$('#driver-pagination').hidden=true;}
+function driverAction(id,action){run(async()=>{
+  const prompts={claim:'Взять это задание?',pickup:'Подтвердить, что вы забрали товар в главном хабе?',arrive:'Подтвердить прибытие в хаб назначения?'};
+  if(!confirm(prompts[action]))return;
+  await api('/api/v1/driver/deliveries/'+encodeURIComponent(id)+'/'+action,{method:'POST'});
+  await loadDriverMine();
+  const messages={claim:'Задание закреплено за вами.',pickup:'Сообщение отправлено. Ожидайте подтверждения оператора главного хаба.',arrive:'Сообщение отправлено. Ожидайте приёма товара оператором хаба назначения.'};
+  notice(messages[action]);
+});}
+$('#driver-load-available').addEventListener('click',()=>run(()=>loadDriverAvailable()));
+$('#driver-load-mine').addEventListener('click',()=>run(loadDriverMine));
+$('#driver-previous').addEventListener('click',()=>run(()=>loadDriverAvailable(driverPage-1)));
+$('#driver-next').addEventListener('click',()=>run(()=>loadDriverAvailable(driverPage+1)));
+
+let handoverKind=null;
+async function loadHandover(kind){
+  const items=await api('/api/v1/operator/driver-deliveries/'+kind);handoverKind=kind;
+  const list=$('#operator-handover-list');list.replaceChildren();
+  if(!items.length){const empty=document.createElement('div');empty.className='empty';empty.textContent=kind==='pickups'?'Нет передач, ожидающих выдачи.':'Нет поступлений, ожидающих приёма.';list.append(empty);return;}
+  for(const item of items){
+    const card=taskCard(item,kind==='pickups'?'Водитель сообщил, что забрал товар':'Водитель сообщил о прибытии в хаб');
+    const info=card.firstElementChild,driver=document.createElement('small');driver.textContent='ID водителя: '+item.driverId;info.append(driver);
+    const action=kind==='pickups'?'confirm-pickup':'confirm-arrival';
+    card.append(button(kind==='pickups'?'Подтвердить выдачу':'Подтвердить приём',()=>confirmHandover(item.deliveryId,action),'primary'));list.append(card);
+  }
+}
+function confirmHandover(id,action){run(async()=>{
+  const message=action==='confirm-pickup'?'Подтвердить, что товар передан водителю?':'Подтвердить, что товар физически принят в вашем хабе?';
+  if(!confirm(message))return;
+  await api('/api/v1/operator/driver-deliveries/'+encodeURIComponent(id)+'/'+action,{method:'POST'});
+  await loadHandover(handoverKind);notice(action==='confirm-pickup'?'Передача водителю подтверждена.':'Приём товара подтверждён. Доставка доступна курьеру.');
+});}
+$('#operator-load-pickups').addEventListener('click',()=>run(()=>loadHandover('pickups')));
+$('#operator-load-arrivals').addEventListener('click',()=>run(()=>loadHandover('arrivals')));
 
 $('#operator-list').addEventListener('submit',e=>{e.preventDefault();run(async()=>showResult('#operator-result',await api(`/api/v1/operator/deliveries?status=${encodeURIComponent(value(e.currentTarget,'status'))}`)));});
 $('#operator-detail').addEventListener('submit',e=>{e.preventDefault();run(async()=>showResult('#operator-result',await api(`/api/v1/operator/deliveries/${encodeURIComponent(value(e.currentTarget,'id'))}`)));});
