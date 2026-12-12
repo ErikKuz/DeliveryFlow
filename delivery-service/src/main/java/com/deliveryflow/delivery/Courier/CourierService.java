@@ -25,16 +25,16 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class CourierService{
     private final DeliveriesRepository DR;
-    private final StaffAccountRepository accounts;
-    private final HubRepository hubs;
-    public CourierService(DeliveriesRepository DeliveriesRepository, StaffAccountRepository accounts, HubRepository hubs)
+    private final StaffAccountRepository SACR;
+    private final HubRepository HR;
+    public CourierService(DeliveriesRepository DR, StaffAccountRepository SACR, HubRepository HR)
     {
-        this.DR=DeliveriesRepository; this.accounts=accounts; this.hubs=hubs;
+        this.DR=DR; this.SACR=SACR; this.HR=HR;
     }
 
     public AvailableDeliveryPage showAllActiveOrderForCourier(UUID courierId, int page, int size){
 
-        StaffAccountEntity courier = accounts.findById(courierId)
+        StaffAccountEntity courier = SACR.findById(courierId)
             .filter(a -> a.isActive() && a.getAssignedRole() == StaffRole.COURIER)
             .orElseThrow(() -> new AccessDeniedException("Учётная запись курьера недоступна"));
         Page<AvailableDelivery> result = DR.findAllByStatusAndDestinationHubIdOrderByCreatedAtAscIdAsc(
@@ -96,12 +96,12 @@ public class CourierService{
     }
 
     private StaffAccountEntity courier(UUID id) {
-        return accounts.findById(id).filter(a -> a.isActive() && a.getAssignedRole() == StaffRole.COURIER)
+        return SACR.findById(id).filter(a -> a.isActive() && a.getAssignedRole() == StaffRole.COURIER)
             .orElseThrow(() -> new AccessDeniedException("Учётная запись курьера недоступна"));
     }
 
     private CourierDelivery toCourierDelivery(DeliveriesEntity delivery) {
-        HubEntity hub = hubs.findById(delivery.getDestinationHubId())
+        HubEntity hub = HR.findById(delivery.getDestinationHubId())
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Хаб недоступен"));
         return new CourierDelivery(delivery.getId(), delivery.getDestinationHubId(), delivery.getStatus(),
             new Address(hub.getCountrycode(), hub.getCity(), hub.getStreet(), hub.getBuilding(), hub.getApartment()),

@@ -20,32 +20,32 @@ class OperatorServiceTest {
         var delivery = DeliveriesEntity.builder().id(id).originHubId(origin).destinationHubId(destination)
             .status(DeliveryStatus.WAITING_FOR_ACCEPTANCE).build();
         AtomicReference<String> query = new AtomicReference<>();
-        StaffAccountRepository accounts = proxy(StaffAccountRepository.class, (method, args) ->
+        StaffAccountRepository SACR = proxy(StaffAccountRepository.class, (method, args) ->
             method.equals("findById") ? Optional.of(account) : null);
-        DeliveriesRepository deliveries = proxy(DeliveriesRepository.class, (method, args) -> {
+        DeliveriesRepository DR = proxy(DeliveriesRepository.class, (method, args) -> {
             if (method.equals("findById")) return Optional.of(delivery);
             if (method.startsWith("findAllByStatusAnd")) { query.set(method); return List.of(); }
             return null;
         });
-        HubRepository hubs = proxy(HubRepository.class, (method, args) -> null);
-        OperatorService service = new OperatorService(deliveries, hubs, accounts);
+        HubRepository HR = proxy(HubRepository.class, (method, args) -> null);
+        OperatorService OS = new OperatorService(DR, HR, SACR);
 
-        assertThrows(NotFoundDeliveryOrderByIdException.class, () -> service.showInfoAboutOrder(id, operator));
-        assertThrows(NotFoundDeliveryOrderByIdException.class, () -> service.changeStatusOnOrder(id, DeliveryStatus.ACCEPTED_AT_ORIGIN_HUB, operator));
+        assertThrows(NotFoundDeliveryOrderByIdException.class, () -> OS.showInfoAboutOrder(id, operator));
+        assertThrows(NotFoundDeliveryOrderByIdException.class, () -> OS.changeStatusOnOrder(id, DeliveryStatus.ACCEPTED_AT_ORIGIN_HUB, operator));
         assertEquals(DeliveryStatus.WAITING_FOR_ACCEPTANCE, delivery.getStatus());
         account.setAssignedHubId(origin);
-        service.showAllOrderForSomeoneOperation(DeliveryStatus.WAITING_FOR_ACCEPTANCE, operator);
+        OS.showAllOrderForSomeoneOperation(DeliveryStatus.WAITING_FOR_ACCEPTANCE, operator);
         assertEquals("findAllByStatusAndOriginHubId", query.get());
-        service.changeStatusOnOrder(id, DeliveryStatus.ACCEPTED_AT_ORIGIN_HUB, operator);
+        OS.changeStatusOnOrder(id, DeliveryStatus.ACCEPTED_AT_ORIGIN_HUB, operator);
         var acceptedAt = delivery.getAcceptedAt();
         assertNotNull(acceptedAt);
         assertEquals(operator.toString(), delivery.getAcceptedBy());
-        service.changeStatusOnOrder(id, DeliveryStatus.ACCEPTED_AT_ORIGIN_HUB, operator);
+        OS.changeStatusOnOrder(id, DeliveryStatus.ACCEPTED_AT_ORIGIN_HUB, operator);
         assertEquals(acceptedAt, delivery.getAcceptedAt());
         account.setAssignedHubId(destination);
-        service.showAllOrderForSomeoneOperation(DeliveryStatus.WAITING_FOR_COURIER, operator);
+        OS.showAllOrderForSomeoneOperation(DeliveryStatus.WAITING_FOR_COURIER, operator);
         assertEquals("findAllByStatusAndDestinationHubId", query.get());
-        assertTrue(service.showAllOrderForSomeoneOperation(DeliveryStatus.IN_TRANSIT_TO_DESTINATION_HUB, operator).isEmpty());
+        assertTrue(OS.showAllOrderForSomeoneOperation(DeliveryStatus.IN_TRANSIT_TO_DESTINATION_HUB, operator).isEmpty());
     }
 
     private interface Call { Object apply(String name, Object[] args); }

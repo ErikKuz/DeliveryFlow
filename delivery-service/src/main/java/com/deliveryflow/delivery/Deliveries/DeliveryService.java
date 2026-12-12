@@ -29,11 +29,11 @@ public class DeliveryService {
     private final DeliveriesRepository DR;
     private final HubRepository HR;
 
-    public DeliveryService(DeliveriesRepository DeliveryRepository,
-      HubRepository HubRepository
+    public DeliveryService(DeliveriesRepository DR,
+      HubRepository HR
     ){
-        this.DR=DeliveryRepository;
-        this.HR=HubRepository;
+        this.DR=DR;
+        this.HR=HR;
     }
 
     public CreateDeliveryResponse CreateDeliveryOrder(CreateDeliveryRequest request){

@@ -13,14 +13,14 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class StaffApplicationService {
-    private final StaffApplicationsRepository repository;
+    private final StaffApplicationsRepository SAR;
     private final JdbcTemplate jdbcTemplate;
     private final Validator validator;
     private final StaffApplicationMapper mapper;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
-    public StaffApplicationService(StaffApplicationsRepository repository, JdbcTemplate jdbcTemplate, Validator validator, StaffApplicationMapper mapper) {
-        this.repository = repository;
+    public StaffApplicationService(StaffApplicationsRepository SAR, JdbcTemplate jdbcTemplate, Validator validator, StaffApplicationMapper mapper) {
+        this.SAR = SAR;
         this.jdbcTemplate = jdbcTemplate;
         this.validator = validator;
         this.mapper = mapper;
@@ -44,6 +44,6 @@ public class StaffApplicationService {
 
         String passwordHash = passwordEncoder.encode(request.password());
         StaffApplicationsEntity application = mapper.toEntity(request, passwordHash);
-        return repository.save(application);
+        return SAR.save(application);
     }
 }

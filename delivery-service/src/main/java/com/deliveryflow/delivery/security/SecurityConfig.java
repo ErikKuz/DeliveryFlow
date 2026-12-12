@@ -40,8 +40,8 @@ public class SecurityConfig {
     }
 
     @Bean
-    AuthenticationManager authenticationManager(UserDetailsService users, PasswordEncoder passwordEncoder) {
-        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(users);
+    AuthenticationManager authenticationManager(UserDetailsService UDS, PasswordEncoder passwordEncoder) {
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(UDS);
         provider.setPasswordEncoder(passwordEncoder);
         return new ProviderManager(provider);
     }
@@ -86,7 +86,7 @@ public class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, StaffAccountRepository accounts, SecurityErrorHandler errors) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, StaffAccountRepository SACR, SecurityErrorHandler errors) throws Exception {
         http.csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .exceptionHandling(ex -> ex.authenticationEntryPoint(errors).accessDeniedHandler(errors))
@@ -109,7 +109,7 @@ public class SecurityConfig {
                 catch (RuntimeException ex) { throw new OAuth2AuthenticationException("invalid_token"); }
                 com.deliveryflow.delivery.dbForEnter.StaffAccountEntity account;
                 try {
-                    account = accounts.findById(id).orElseThrow(() -> new OAuth2AuthenticationException("invalid_token"));
+                    account = SACR.findById(id).orElseThrow(() -> new OAuth2AuthenticationException("invalid_token"));
                 } catch (DataAccessException ex) {
                     throw new OAuth2AuthenticationException(new OAuth2Error("temporarily_unavailable"), ex);
                 }

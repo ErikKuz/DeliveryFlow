@@ -28,13 +28,13 @@ import com.deliveryflow.delivery.deliveries.DeliveryStatus;
 public class OperatorService {
     private final DeliveriesRepository DR;
     private final HubRepository HR;
-    private final StaffAccountRepository accounts;
+    private final StaffAccountRepository SACR;
     private final String message="Delivery Order with this id not found";
 
-    public OperatorService(DeliveriesRepository DeliveriesRepository,HubRepository HubRepository, StaffAccountRepository accounts){
-        this.DR=DeliveriesRepository;
-        this.HR=HubRepository;
-        this.accounts=accounts;
+    public OperatorService(DeliveriesRepository DR,HubRepository HR, StaffAccountRepository SACR){
+        this.DR=DR;
+        this.HR=HR;
+        this.SACR=SACR;
     }
 
     public List<DeliveryResponse> showAllOrderForSomeoneOperation(DeliveryStatus status, UUID operatorId){
@@ -56,7 +56,7 @@ public class OperatorService {
     }
 
     private UUID operatorHub(UUID operatorId) {
-        return accounts.findById(operatorId).filter(a -> a.isActive() && a.getAssignedRole() == StaffRole.OPERATOR)
+        return SACR.findById(operatorId).filter(a -> a.isActive() && a.getAssignedRole() == StaffRole.OPERATOR)
             .map(StaffAccountEntity::getAssignedHubId)
             .orElseThrow(() -> new AccessDeniedException("Учётная запись оператора недоступна"));
     }

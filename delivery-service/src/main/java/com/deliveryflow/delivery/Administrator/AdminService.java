@@ -29,20 +29,20 @@ public class AdminService{
     private final JdbcTemplate jdbc;
     private final NotificationOutboxRepository NOR;
     private final RejectedLoginsRepository RLR;
-    private final StaffAccountRepository accounts;
+    private final StaffAccountRepository SACR;
 
     public AdminService(
             StaffApplicationsRepository SAR,
             JdbcTemplate jdbc,
             NotificationOutboxRepository NOR,
             RejectedLoginsRepository RLR,
-            StaffAccountRepository accounts
+            StaffAccountRepository SACR
     ) {
         this.SAR = SAR;
         this.jdbc = jdbc;
         this.NOR = NOR;
         this.RLR = RLR;
-        this.accounts = accounts;
+        this.SACR = SACR;
 
     }
 
@@ -91,7 +91,7 @@ public class AdminService{
         // Триггер БД проверяет, что заявка уже имеет статус APPROVED.
 
         SAR.saveAndFlush(application);
-        accounts.save(StaffAccountEntity.builder()
+        SACR.save(StaffAccountEntity.builder()
             .staffapplicationsId(application.getId())
             .login(application.getLogin())
             .passwordHash(application.getPasswordhash())

@@ -53,8 +53,8 @@ class JwtSecurityTest {
         var account = StaffAccountEntity.builder().id(id).login("ivan.operator").active(true)
             .assignedRole(StaffRole.OPERATOR).assignedHubId(hub).build();
         AuthenticationManager manager = auth -> auth;
-        var accounts = accounts(account);
-        var controller = new AuthController(manager, accounts, encoder, "deliveryflow");
+        var SACR = accounts(account);
+        var controller = new AuthController(manager, SACR, encoder, "deliveryflow");
         var response = controller.login(new AuthController.LoginRequest("ivan.operator", "correct-password"));
         assertEquals(200, response.getStatusCode().value());
         var body = (AuthController.LoginResponse) response.getBody();
@@ -62,15 +62,15 @@ class JwtSecurityTest {
         assertEquals(id.toString(), decoder.decode(body.accessToken()).getSubject());
         assertEquals(hub.toString(), decoder.decode(body.accessToken()).getClaimAsString("hubId"));
         AuthenticationManager rejectingManager = auth -> { throw new BadCredentialsException("bad"); };
-        var rejectingController = new AuthController(rejectingManager, accounts, encoder, "deliveryflow");
+        var rejectingController = new AuthController(rejectingManager, SACR, encoder, "deliveryflow");
         assertEquals(401, rejectingController.login(new AuthController.LoginRequest("ivan.operator", "wrong-password")).getStatusCode().value());
     }
 
     @Test
     void disabledEmployeeCannotAuthenticate() {
-        var accounts = accounts(StaffAccountEntity.builder()
+        var SACR = accounts(StaffAccountEntity.builder()
             .login("ivan.operator").passwordHash("hash").assignedRole(StaffRole.OPERATOR).active(false).build());
-        assertFalse(new StaffUserDetailsService(accounts).loadUserByUsername("ivan.operator").isEnabled());
+        assertFalse(new StaffUserDetailsService(SACR).loadUserByUsername("ivan.operator").isEnabled());
     }
 
     private StaffAccountRepository accounts(StaffAccountEntity account) {

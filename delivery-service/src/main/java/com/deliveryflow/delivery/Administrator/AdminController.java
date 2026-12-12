@@ -19,7 +19,7 @@ public class AdminController{
 
     private AdminService AS;
 
-    public AdminController(AdminService as){this.AS=as;}
+    public AdminController(AdminService AS){this.AS=AS;}
 
     @GetMapping("/staff-applications")
     public ResponseEntity<List<StaffApplicationSummary>> showAllWaitAppliction(){

@@ -24,8 +24,8 @@ public class DeliveryController {
 
     private final DeliveryService DS;
 
-    public DeliveryController (DeliveryService service){
-        this.DS=service;
+    public DeliveryController (DeliveryService DS){
+        this.DS=DS;
     }
 
 
@@ -35,7 +35,6 @@ public class DeliveryController {
         @Valid @RequestBody CreateDeliveryRequest request){
         CreateDeliveryResponse response = DS.CreateDeliveryOrder(request);
         return ResponseEntity.status(HttpStatus.valueOf(response.chois()?200:201)).body(response.response());
-
     }
 
     @GetMapping("/api/v1/deliveries/{deliveryId}")

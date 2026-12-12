@@ -17,16 +17,16 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/v1/staff")
 public class StaffRegistrationController {
-    private final StaffApplicationService service;
-    private final StaffApplicationsRepository applications;
-    private final StaffAccountRepository accounts;
+    private final StaffApplicationService SAS;
+    private final StaffApplicationsRepository SAR;
+    private final StaffAccountRepository SACR;
     private final JdbcTemplate jdbc;
     private final PasswordEncoder passwordEncoder;
     private final String dummyHash;
 
-    public StaffRegistrationController(StaffApplicationService service, StaffApplicationsRepository applications,
-            StaffAccountRepository accounts, JdbcTemplate jdbc, PasswordEncoder passwordEncoder) {
-        this.service = service; this.applications = applications; this.accounts = accounts;
+    public StaffRegistrationController(StaffApplicationService SAS, StaffApplicationsRepository SAR,
+            StaffAccountRepository SACR, JdbcTemplate jdbc, PasswordEncoder passwordEncoder) {
+        this.SAS = SAS; this.SAR = SAR; this.SACR = SACR;
         this.jdbc = jdbc; this.passwordEncoder = passwordEncoder;
         this.dummyHash = passwordEncoder.encode("temporary-dummy-password");
     }
@@ -51,7 +51,7 @@ public class StaffRegistrationController {
 
     @PostMapping("/applications")
     public ResponseEntity<RegistrationResponse> register(@Valid @RequestBody RegistrationRequest request) {
-        StaffApplicationsEntity application = service.save(request.application());
+        StaffApplicationsEntity application = SAS.save(request.application());
         return ResponseEntity.status(HttpStatus.CREATED).body(new RegistrationResponse(application.getId(), "PENDING_REVIEW"));
     }
 
@@ -59,8 +59,8 @@ public class StaffRegistrationController {
     public ResponseEntity<StatusResponse> status(@Valid @RequestBody StatusRequest request) {
         if (request.password().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72)
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
-        var application = applications.findByLogin(request.login());
-        var account = accounts.findByLogin(request.login());
+        var application = SAR.findByLogin(request.login());
+        var account = SACR.findByLogin(request.login());
         String hash = account.map(StaffAccountEntity::getPasswordHash)
             .orElseGet(() -> application.map(StaffApplicationsEntity::getPasswordhash).orElse(dummyHash));
         if (!passwordEncoder.matches(request.password(), hash) || (account.isEmpty() && application.isEmpty()))

@@ -17,7 +17,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 @RestController
 public class CourierController{
     private CourierService CS;
-    public CourierController(CourierService cs){this.CS=cs;}
+    public CourierController(CourierService CS){this.CS=CS;}
 
 
 

@@ -24,8 +24,8 @@ public class OperatorController {
 
     private final OperatorService OS;
 
-    public OperatorController(OperatorService OperatorService){
-        this.OS=OperatorService;
+    public OperatorController(OperatorService OS){
+        this.OS=OS;
     }
 
     @GetMapping

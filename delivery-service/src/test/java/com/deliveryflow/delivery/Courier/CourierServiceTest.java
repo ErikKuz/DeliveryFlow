@@ -22,30 +22,30 @@ class CourierServiceTest {
         HubEntity hub = new HubEntity();
         field(hub, "countrycode", CountryCodeType.RU); field(hub, "city", CityCode.MOSCOW);
         field(hub, "street", "Склад"); field(hub, "building", "1");
-        StaffAccountRepository accounts = proxy(StaffAccountRepository.class, (method, args) ->
+        StaffAccountRepository SACR = proxy(StaffAccountRepository.class, (method, args) ->
             method.equals("findById") ? Optional.of(courier) : null);
-        HubRepository hubs = proxy(HubRepository.class, (method, args) ->
+        HubRepository HR = proxy(HubRepository.class, (method, args) ->
             method.equals("findById") ? Optional.of(hub) : null);
-        DeliveriesRepository deliveries = proxy(DeliveriesRepository.class, (method, args) ->
+        DeliveriesRepository DR = proxy(DeliveriesRepository.class, (method, args) ->
             method.equals("findForUpdate") || method.equals("findById") ? Optional.of(delivery) : null);
-        CourierService service = new CourierService(deliveries, accounts, hubs);
+        CourierService CS = new CourierService(DR, SACR, HR);
 
-        assertEquals(DeliveryStatus.COURIER_ASSIGNED, service.claim(courierId, deliveryId).status());
+        assertEquals(DeliveryStatus.COURIER_ASSIGNED, CS.claim(courierId, deliveryId).status());
         assertEquals(courierId, delivery.getCourierId());
-        assertEquals(DeliveryStatus.COURIER_ASSIGNED, service.claim(courierId, deliveryId).status());
+        assertEquals(DeliveryStatus.COURIER_ASSIGNED, CS.claim(courierId, deliveryId).status());
         assertEquals(409, assertThrows(ResponseStatusException.class,
-            () -> service.claim(UUID.randomUUID(), deliveryId)).getStatusCode().value());
+            () -> CS.claim(UUID.randomUUID(), deliveryId)).getStatusCode().value());
         courier.setAssignedHubId(UUID.randomUUID());
         assertEquals(404, assertThrows(ResponseStatusException.class,
-            () -> service.claim(courierId, deliveryId)).getStatusCode().value());
+            () -> CS.claim(courierId, deliveryId)).getStatusCode().value());
         courier.setAssignedHubId(hubId);
-        assertEquals(DeliveryStatus.OUT_FOR_DELIVERY, service.start(courierId, deliveryId).status());
-        assertEquals(409, assertThrows(ResponseStatusException.class, () -> service.claim(courierId, deliveryId)).getStatusCode().value());
-        var completed = service.complete(courierId, deliveryId);
+        assertEquals(DeliveryStatus.OUT_FOR_DELIVERY, CS.start(courierId, deliveryId).status());
+        assertEquals(409, assertThrows(ResponseStatusException.class, () -> CS.claim(courierId, deliveryId)).getStatusCode().value());
+        var completed = CS.complete(courierId, deliveryId);
         assertEquals(DeliveryStatus.DELIVERED, completed.status());
         assertNotNull(completed.deliveredAt());
-        assertEquals(completed.deliveredAt(), service.complete(courierId, deliveryId).deliveredAt());
-        assertEquals(404, assertThrows(ResponseStatusException.class, () -> service.details(UUID.randomUUID(), deliveryId)).getStatusCode().value());
+        assertEquals(completed.deliveredAt(), CS.complete(courierId, deliveryId).deliveredAt());
+        assertEquals(404, assertThrows(ResponseStatusException.class, () -> CS.details(UUID.randomUUID(), deliveryId)).getStatusCode().value());
     }
 
     private static void field(Object target, String name, Object value) throws Exception {

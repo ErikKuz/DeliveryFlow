@@ -21,14 +21,14 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/auth")
 public class AuthController {
     private final AuthenticationManager authenticationManager;
-    private final StaffAccountRepository accounts;
+    private final StaffAccountRepository SACR;
     private final JwtEncoder encoder;
     private final String issuer;
 
-    public AuthController(AuthenticationManager authenticationManager, StaffAccountRepository accounts,
+    public AuthController(AuthenticationManager authenticationManager, StaffAccountRepository SACR,
                           JwtEncoder encoder, @Value("${app.jwt.issuer}") String issuer) {
         this.authenticationManager = authenticationManager;
-        this.accounts = accounts;
+        this.SACR = SACR;
         this.encoder = encoder;
         this.issuer = issuer;
     }
@@ -49,7 +49,7 @@ public class AuthController {
         } catch (AuthenticationException ex) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(java.util.Map.of("message", "Неверный логин или пароль"));
         }
-        var account = accounts.findByLogin(request.login()).filter(a -> a.isActive())
+        var account = SACR.findByLogin(request.login()).filter(a -> a.isActive())
             .orElse(null);
         if (account == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(java.util.Map.of("message", "Неверный логин или пароль"));
         Instant now = Instant.now();

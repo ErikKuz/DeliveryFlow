@@ -9,13 +9,13 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class StaffUserDetailsService implements UserDetailsService {
-    private final StaffAccountRepository accounts;
+    private final StaffAccountRepository SACR;
 
-    public StaffUserDetailsService(StaffAccountRepository accounts) { this.accounts = accounts; }
+    public StaffUserDetailsService(StaffAccountRepository SACR) { this.SACR = SACR; }
 
     @Override
     public UserDetails loadUserByUsername(String login) {
-        var account = accounts.findByLogin(login)
+        var account = SACR.findByLogin(login)
             .orElseThrow(() -> new UsernameNotFoundException("Сотрудник не найден"));
         return User.withUsername(account.getLogin()).password(account.getPasswordHash())
             .roles(account.getAssignedRole().name()).disabled(!account.isActive()).build();
