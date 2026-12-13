@@ -2,7 +2,9 @@ package com.deliveryflow.delivery.security;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyFactory;
+import java.security.MessageDigest;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
@@ -15,6 +17,8 @@ import com.deliveryflow.delivery.dbForEnter.StaffAccountRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
@@ -86,6 +90,24 @@ public class SecurityConfig {
     }
 
     @Bean
+    @Order(1)
+    SecurityFilterChain marketSecurity(HttpSecurity http, SecurityErrorHandler errors,
+            @Value("${DELIVERYFLOW_MARKET_KEY:}") String key) throws Exception {
+        byte[] expected = key.getBytes(StandardCharsets.UTF_8);
+        return http.securityMatcher("/api/v1/market/**")
+            .csrf(csrf -> csrf.disable())
+            .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .exceptionHandling(ex -> ex.authenticationEntryPoint((request, response, cause) ->
+                errors.marketAccess(request, response, key.isBlank())))
+            .authorizeHttpRequests(rules -> rules.anyRequest().access((auth, context) -> {
+                String provided = context.getRequest().getHeader("X-Market-Key");
+                return new AuthorizationDecision(!key.isBlank() && provided != null
+                    && MessageDigest.isEqual(expected, provided.getBytes(StandardCharsets.UTF_8)));
+            }))
+            .build();
+    }
+
+    @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, StaffAccountRepository SACR, SecurityErrorHandler errors) throws Exception {
         http.csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -98,6 +120,7 @@ public class SecurityConfig {
                 .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                 .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                 .requestMatchers("/api/v1/analytics/**").hasRole("ANALYST")
+                .requestMatchers("/api/v1/staff/dialogs/**").hasAnyRole("DRIVER", "COURIER", "OPERATOR")
                 .requestMatchers("/api/v1/courier/**").hasRole("COURIER")
                 .requestMatchers("/api/v1/driver/**").hasRole("DRIVER")
                 .requestMatchers("/api/v1/operator/**").hasRole("OPERATOR")

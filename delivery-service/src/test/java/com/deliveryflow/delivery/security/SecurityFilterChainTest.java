@@ -85,10 +85,17 @@ class SecurityFilterChainTest {
         registry.add("app.jwt.private-key-path", privateFile::toString);
         registry.add("app.jwt.public-key-path", publicFile::toString);
         registry.add("app.jwt.issuer", () -> "deliveryflow");
+        registry.add("DELIVERYFLOW_MARKET_KEY", () -> "");
     }
 
     @BeforeEach
     void setup() { ACTIVE.set(true); DB_DOWN.set(false); ROLE.set(StaffRole.ADMIN); PAGE.set(null); mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build(); }
+
+    @Test
+    void marketRoutesAreDisabledWithoutConfiguration() throws Exception {
+        mvc.perform(post("/api/v1/market/tickets").header("X-Market-Key", "test"))
+            .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
+    }
 
     @Test
     void filtersCheckBearerRoleAndActiveAccount() throws Exception {

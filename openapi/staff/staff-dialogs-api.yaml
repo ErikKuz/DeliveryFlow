@@ -1,0 +1,214 @@
+openapi: 3.1.0
+info:
+  title: DeliveryFlow — вопросы аналитика сотрудникам
+  version: 1.0.0
+  description: |
+    Доступно активным сотрудникам с ролью COURIER, DRIVER или OPERATOR.
+    Сервер определяет сотрудника по JWT и загружает только диалоги, адресованные ему.
+    Если несколько сотрудников участвовали в одной доставке, у каждого своя переписка.
+    Внутренние сообщения не меняют статус доставки.
+servers:
+  - url: http://localhost:8081
+security:
+  - StaffBearer: []
+paths:
+  /api/v1/staff/dialogs:
+    get:
+      operationId: listMyStaffDialogs
+      summary: Получить страницу вопросов от аналитиков
+      description: Пустая страница возвращается с кодом 200 и пустым массивом items.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Диалоги текущего сотрудника от новых к старым по ID первого вопроса аналитика.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DialogPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/staff/dialogs/{ticketId}:
+    parameters:
+      - $ref: '#/components/parameters/TicketId'
+    get:
+      operationId: getMyStaffDialog
+      summary: Открыть свой диалог и посмотреть данные доставки
+      description: После закрытия обращения доступен просмотр переписки.
+      responses:
+        '200': {$ref: '#/components/responses/Dialog'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/staff/dialogs/{ticketId}/messages:
+    parameters:
+      - $ref: '#/components/parameters/TicketId'
+    post:
+      operationId: replyToAnalyst
+      summary: Ответить аналитику в своём диалоге по открытому обращению
+      requestBody: {$ref: '#/components/requestBodies/Message'}
+      responses:
+        '200': {$ref: '#/components/responses/Dialog'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+components:
+  securitySchemes:
+    StaffBearer: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    Page:
+      name: page
+      in: query
+      description: Номер страницы с нуля. Произведение page и size ограничено числом 2147483647.
+      schema: {type: integer, format: int32, minimum: 0, default: 0}
+    Size:
+      name: size
+      in: query
+      description: Максимальное число записей на странице.
+      schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+    TicketId:
+      name: ticketId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  requestBodies:
+    Message:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [text]
+            properties:
+              text: {$ref: '#/components/schemas/MessageText'}
+  responses:
+    Dialog:
+      description: Контекст доставки и сообщения сотрудника с аналитиком.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Dialog'}
+    BadRequest:
+      description: Неверный формат идентификатора, параметров или тела запроса.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Unauthorized:
+      description: JWT отсутствует, недействителен или просрочен.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Forbidden:
+      description: Требуется активная учётная запись водителя, курьера или оператора.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    NotFound:
+      description: Диалог отсутствует или адресован другому сотруднику.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Conflict:
+      description: Обращение закрыто для новых сообщений.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Unavailable:
+      description: Данные временно недоступны.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+  schemas:
+    DialogPage:
+      type: object
+      required: [page, size, totalItems, totalPages, items]
+      properties:
+        page: {type: integer, minimum: 0}
+        size: {type: integer, minimum: 1, maximum: 100}
+        totalItems: {type: integer, format: int64, minimum: 0}
+        totalPages: {type: integer, minimum: 0}
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Ticket'}
+    Ticket:
+      type: object
+      required: [ticketId, deliveryId, status, analystId, createdAt, question]
+      properties:
+        ticketId: {type: string, format: uuid}
+        deliveryId: {type: string, format: uuid}
+        status: {type: string, enum: [OPEN, CLOSED]}
+        analystId:
+          type: [string, 'null']
+          format: uuid
+          description: ID назначенного аналитика. До назначения поле равно null.
+        createdAt: {type: string, format: date-time}
+        question:
+          $ref: '#/components/schemas/MessageText'
+          description: Первый вопрос аналитика именно этому сотруднику.
+    Dialog:
+      type: object
+      required: [ticket, orderId, deliveryStatus, messages]
+      properties:
+        ticket: {$ref: '#/components/schemas/Ticket'}
+        orderId: {type: integer, format: int64}
+        deliveryStatus: {type: string, enum: [WAITING_FOR_ACCEPTANCE, ACCEPTED_AT_ORIGIN_HUB, SORTING_AT_ORIGIN_HUB, WAITING_FOR_TRANSPORT, IN_TRANSIT_TO_DESTINATION_HUB, ACCEPTED_AT_DESTINATION_HUB, WAITING_FOR_COURIER, COURIER_ASSIGNED, OUT_FOR_DELIVERY, DELIVERED]}
+        messages:
+          type: array
+          items: {$ref: '#/components/schemas/StaffMessage'}
+      examples:
+        - ticket:
+            ticketId: 7ed12571-03f2-4c02-9230-5527f640e8e7
+            deliveryId: 404cc0f2-57a8-419a-8be8-0f8201318cd7
+            status: OPEN
+            analystId: 868f8149-9b82-4c39-9267-47a2308720f4
+            createdAt: '2026-12-13T10:20:00Z'
+            question: Вы передали посылку оператору?
+          orderId: 12345
+          deliveryStatus: IN_TRANSIT_TO_DESTINATION_HUB
+          messages:
+            - id: 2
+              author: ANALYST
+              text: Вы передали посылку оператору?
+              createdAt: '2026-12-13T10:23:00Z'
+            - id: 3
+              author: EMPLOYEE
+              text: Я в хабе, жду разгрузку.
+              createdAt: '2026-12-13T10:30:00Z'
+    StaffMessage:
+      type: object
+      required: [id, author, text, createdAt]
+      properties:
+        id: {type: integer, format: int64}
+        author: {type: string, enum: [ANALYST, EMPLOYEE]}
+        text: {$ref: '#/components/schemas/MessageText'}
+        createdAt: {type: string, format: date-time}
+    MessageText:
+      type: string
+      minLength: 1
+      maxLength: 2000
+      pattern: '\S'
+      description: Сообщение должно содержать хотя бы один непробельный символ.
+    ApiError:
+      type: object
+      required: [timestamp, status, code, message, path, validationErrors, traceId]
+      properties:
+        timestamp: {type: string, format: date-time}
+        status: {type: integer}
+        code: {type: string}
+        message: {type: string}
+        path: {type: string}
+        validationErrors:
+          type: [array, 'null']
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: {type: string}
+              message: {type: string}
+        traceId: {type: [string, 'null']}

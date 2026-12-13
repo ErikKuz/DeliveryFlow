@@ -1,0 +1,501 @@
+openapi: 3.1.0
+info:
+  title: DeliveryFlow — аналитика доставок и обращения покупателей
+  version: 1.1.0
+  description: |
+    Рабочее место сотрудника с ролью ANALYST. Список активных доставок охватывает все хабы.
+    Из обращения можно открыть карточку даже после вручения посылки.
+    Пустая страница возвращается с кодом 200 и пустым массивом items.
+servers:
+  - url: http://localhost:8081
+security:
+  - AnalystBearer: []
+paths:
+  /api/v1/analytics/deliveries/active:
+    get:
+      operationId: listActiveDeliveries
+      summary: Получить страницу активных доставок
+      description: |
+        Активными считаются все доставки, которые ещё не получили статус DELIVERED.
+        Список отсортирован от старых доставок к новым, при совпадении времени создания по deliveryId.
+        Поле elapsedMinutes показывает полные минуты с момента создания доставки.
+        Когда это время достигает delayThresholdMinutes, поле delayed становится true.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Страница доставок с показателями времени.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ActiveDeliveryPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/analytics/deliveries/{deliveryId}:
+    parameters:
+      - $ref: '#/components/parameters/DeliveryId'
+    get:
+      operationId: getDeliveryCard
+      summary: Открыть карточку активной или завершённой доставки
+      description: |
+        Ответственный и ожидаемое действие определяются с учётом этапа перевозки.
+        Время на этапе отсчитывается с последней подтверждённой смены общего статуса.
+        Если для старой доставки нет точного времени начала этапа, stageMinutes равно null.
+      responses:
+        '200':
+          description: Текущее состояние доставки и участники, которым можно адресовать вопрос.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeliveryCard'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/analytics/deliveries/{deliveryId}/history:
+    parameters:
+      - $ref: '#/components/parameters/DeliveryId'
+    get:
+      operationId: listDeliveryEvents
+      summary: Посмотреть историю действий с доставкой
+      description: |
+        События упорядочены по возрастанию occurredAt и затем id.
+        Сообщение водителя о прибытии и подтверждение приёма оператором записываются отдельно.
+        Повтор действия без изменения состояния не добавляет событие.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Страница подтверждённых действий, включая доступные сведения по старым доставкам.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HistoryPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/analytics/tickets:
+    get:
+      operationId: listAnalystTickets
+      summary: Открыть очередь обращений
+      parameters:
+        - name: queue
+          in: query
+          description: |
+            FREE — открытые без назначения. MINE — открытые у текущего аналитика.
+            CLOSED — закрытые текущим аналитиком.
+          schema: {type: string, enum: [FREE, MINE, CLOSED], default: FREE}
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Обращения упорядочены от новых к старым, при равном времени создания по ticketId.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TicketPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/analytics/tickets/{ticketId}:
+    parameters:
+      - $ref: '#/components/parameters/TicketId'
+    get:
+      operationId: getAnalystTicket
+      summary: Открыть свободное или своё обращение
+      description: |
+        До назначения доступен просмотр обращения. Назначенный аналитик видит переписку
+        с покупателем и отдельные диалоги с сотрудниками, в том числе после закрытия.
+      responses:
+        '200': {$ref: '#/components/responses/TicketDetails'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/analytics/tickets/{ticketId}/claim:
+    parameters:
+      - $ref: '#/components/parameters/TicketId'
+    post:
+      operationId: claimAnalystTicket
+      summary: Взять открытое обращение в работу
+      description: |
+        При одновременном назначении разным аналитикам обращение получает только один из них.
+        Повторное назначение тому же аналитику возвращает 200, пока обращение открыто.
+      responses:
+        '200': {$ref: '#/components/responses/TicketDetails'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/analytics/tickets/{ticketId}/messages:
+    parameters:
+      - $ref: '#/components/parameters/TicketId'
+    post:
+      operationId: replyToBuyer
+      summary: Отправить покупателю ответ по своему открытому обращению
+      requestBody: {$ref: '#/components/requestBodies/Message'}
+      responses:
+        '200': {$ref: '#/components/responses/TicketDetails'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/analytics/tickets/{ticketId}/dialogs/{employeeId}/messages:
+    parameters:
+      - $ref: '#/components/parameters/TicketId'
+      - $ref: '#/components/parameters/EmployeeId'
+    post:
+      operationId: askDeliveryEmployee
+      summary: Начать или продолжить внутренний диалог с сотрудником
+      description: |
+        Назначенный аналитик может написать участнику доставки из списка participants.
+        Сообщение видят только эти два сотрудника. Переписка не меняет статус доставки.
+      requestBody: {$ref: '#/components/requestBodies/Message'}
+      responses:
+        '200': {$ref: '#/components/responses/TicketDetails'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/analytics/tickets/{ticketId}/close:
+    parameters:
+      - $ref: '#/components/parameters/TicketId'
+    post:
+      operationId: closeAnalystTicket
+      summary: Закрыть своё обращение и завершить все диалоги по нему
+      description: После закрытия переписка доступна только для чтения.
+      responses:
+        '200': {$ref: '#/components/responses/TicketDetails'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+components:
+  securitySchemes:
+    AnalystBearer: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    Page:
+      name: page
+      in: query
+      description: Номер страницы с нуля. Произведение page и size ограничено числом 2147483647.
+      schema: {type: integer, format: int32, minimum: 0, default: 0}
+    Size:
+      name: size
+      in: query
+      description: Максимальное число записей на странице.
+      schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+    DeliveryId:
+      name: deliveryId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    TicketId:
+      name: ticketId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    EmployeeId:
+      name: employeeId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  requestBodies:
+    Message:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [text]
+            properties:
+              text: {$ref: '#/components/schemas/MessageText'}
+  responses:
+    TicketDetails:
+      description: Обращение с перепиской покупателя и отдельными внутренними диалогами.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/TicketDetails'}
+    BadRequest:
+      description: Неверный формат идентификатора, параметров или тела запроса.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Unauthorized:
+      description: JWT отсутствует, недействителен или просрочен.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Forbidden:
+      description: Требуется активная учётная запись аналитика.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    NotFound:
+      description: Доставка или обращение отсутствует либо недоступно текущему аналитику.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Conflict:
+      description: Обращение уже взял другой аналитик, действие недоступно в текущем состоянии или выбранный сотрудник не связан с доставкой.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Unavailable:
+      description: Данные временно недоступны.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+  schemas:
+    ActiveDeliveryPage:
+      type: object
+      required: [page, size, totalItems, totalPages, delayThresholdMinutes, items]
+      properties:
+        page: {type: integer, minimum: 0}
+        size: {type: integer, minimum: 1, maximum: 100}
+        totalItems: {type: integer, format: int64, minimum: 0}
+        totalPages: {type: integer, minimum: 0}
+        delayThresholdMinutes:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Общий порог задержки в минутах. Значение по умолчанию в приложении равно 1440.
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/ActiveDelivery'}
+    ActiveDelivery:
+      type: object
+      required: [deliveryId, status, originHubId, destinationHubId, createdAt, updatedAt, elapsedMinutes, delayed]
+      properties:
+        deliveryId: {type: string, format: uuid}
+        status:
+          type: string
+          enum: [WAITING_FOR_ACCEPTANCE, ACCEPTED_AT_ORIGIN_HUB, SORTING_AT_ORIGIN_HUB, WAITING_FOR_TRANSPORT, IN_TRANSIT_TO_DESTINATION_HUB, ACCEPTED_AT_DESTINATION_HUB, WAITING_FOR_COURIER, COURIER_ASSIGNED, OUT_FOR_DELIVERY]
+        originHubId: {type: string, format: uuid}
+        destinationHubId: {type: string, format: uuid}
+        createdAt: {type: string, format: date-time}
+        updatedAt:
+          type: string
+          format: date-time
+          description: Время последнего изменения записи доставки.
+        elapsedMinutes: {type: integer, format: int64, minimum: 0}
+        delayed: {type: boolean}
+    DeliveryCard:
+      type: object
+      required: [deliveryId, orderId, status, originHubId, destinationHubId, originCity, destinationCity, createdAt, elapsedMinutes, stageMinutes, responsible, nextAction, lastEvent, participants]
+      properties:
+        deliveryId: {type: string, format: uuid}
+        orderId: {type: integer, format: int64}
+        status: {type: string, enum: [WAITING_FOR_ACCEPTANCE, ACCEPTED_AT_ORIGIN_HUB, SORTING_AT_ORIGIN_HUB, WAITING_FOR_TRANSPORT, IN_TRANSIT_TO_DESTINATION_HUB, ACCEPTED_AT_DESTINATION_HUB, WAITING_FOR_COURIER, COURIER_ASSIGNED, OUT_FOR_DELIVERY, DELIVERED]}
+        originHubId: {type: string, format: uuid}
+        destinationHubId: {type: string, format: uuid}
+        originCity: {type: string, description: Код города отправления.}
+        destinationCity: {type: string, description: Код города назначения.}
+        createdAt: {type: string, format: date-time}
+        elapsedMinutes: {type: integer, format: int64, minimum: 0}
+        stageMinutes: {type: [integer, 'null'], format: int64, minimum: 0}
+        responsible: {type: string}
+        nextAction: {type: string}
+        lastEvent:
+          oneOf:
+            - $ref: '#/components/schemas/DeliveryEvent'
+            - type: 'null'
+        participants:
+          type: array
+          items: {$ref: '#/components/schemas/Employee'}
+      examples:
+        - deliveryId: 404cc0f2-57a8-419a-8be8-0f8201318cd7
+          orderId: 12345
+          status: IN_TRANSIT_TO_DESTINATION_HUB
+          originHubId: ca323c7b-8a15-4f15-9c48-cdbec9d526ce
+          destinationHubId: 7ed970f3-d226-4844-9f75-ef21e8d75cff
+          originCity: MOSCOW
+          destinationCity: SAMARA
+          createdAt: '2026-12-12T08:00:00Z'
+          elapsedMinutes: 1580
+          stageMinutes: 1200
+          responsible: Водитель ivan.driver
+          nextAction: Оператор хаба назначения должен подтвердить приём посылки
+          lastEvent:
+            id: 33
+            action: Водитель сообщил о прибытии в хаб назначения
+            employeeId: cc2e0227-40b5-48a5-b020-6c8433d73a12
+            role: DRIVER
+            occurredAt: '2026-12-13T10:15:00Z'
+          participants:
+            - employeeId: cc2e0227-40b5-48a5-b020-6c8433d73a12
+              role: DRIVER
+              login: ivan.driver
+    HistoryPage:
+      type: object
+      required: [page, size, totalItems, totalPages, items]
+      properties:
+        page: {type: integer, minimum: 0}
+        size: {type: integer, minimum: 1, maximum: 100}
+        totalItems: {type: integer, format: int64, minimum: 0}
+        totalPages: {type: integer, minimum: 0}
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/DeliveryEvent'}
+      examples:
+        - page: 3
+          size: 2
+          totalItems: 8
+          totalPages: 4
+          items:
+            - id: 33
+              action: Водитель сообщил о прибытии в хаб назначения
+              employeeId: cc2e0227-40b5-48a5-b020-6c8433d73a12
+              role: DRIVER
+              occurredAt: '2026-12-13T10:15:00Z'
+            - id: 34
+              action: Оператор принял посылку в хабе назначения
+              employeeId: 2add4f9d-a1e4-4c64-861a-ae669c66e898
+              role: OPERATOR
+              occurredAt: '2026-12-13T10:40:00Z'
+    DeliveryEvent:
+      type: object
+      required: [id, action, employeeId, role, occurredAt]
+      properties:
+        id: {type: integer, format: int64}
+        action: {type: string}
+        employeeId:
+          type: [string, 'null']
+          format: uuid
+          description: Для системного действия или неизвестного исполнителя поле равно null.
+        role: {type: [string, 'null'], enum: [DRIVER, OPERATOR, COURIER, null]}
+        occurredAt: {type: string, format: date-time}
+    Employee:
+      type: object
+      required: [employeeId, role, login]
+      properties:
+        employeeId: {type: string, format: uuid}
+        role: {type: string, enum: [COURIER, DRIVER, OPERATOR]}
+        login: {type: string}
+    TicketPage:
+      type: object
+      required: [page, size, totalItems, totalPages, items]
+      properties:
+        page: {type: integer, minimum: 0}
+        size: {type: integer, minimum: 1, maximum: 100}
+        totalItems: {type: integer, format: int64, minimum: 0}
+        totalPages: {type: integer, minimum: 0}
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Ticket'}
+    Ticket:
+      type: object
+      required: [ticketId, deliveryId, status, analystId, createdAt, question]
+      properties:
+        ticketId: {type: string, format: uuid}
+        deliveryId: {type: string, format: uuid}
+        status: {type: string, enum: [OPEN, CLOSED]}
+        analystId:
+          type: [string, 'null']
+          format: uuid
+          description: ID назначенного аналитика. До назначения поле равно null.
+        createdAt: {type: string, format: date-time}
+        question:
+          $ref: '#/components/schemas/MessageText'
+          description: Первое сообщение покупателя.
+    TicketDetails:
+      type: object
+      required: [ticket, messages, dialogs]
+      properties:
+        ticket: {$ref: '#/components/schemas/Ticket'}
+        messages:
+          type: array
+          items: {$ref: '#/components/schemas/BuyerMessage'}
+        dialogs:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/Employee'
+              - type: object
+                required: [messages]
+                properties:
+                  messages:
+                    type: array
+                    items: {$ref: '#/components/schemas/StaffMessage'}
+      examples:
+        - ticket:
+            ticketId: 7ed12571-03f2-4c02-9230-5527f640e8e7
+            deliveryId: 404cc0f2-57a8-419a-8be8-0f8201318cd7
+            status: OPEN
+            analystId: 868f8149-9b82-4c39-9267-47a2308720f4
+            createdAt: '2026-12-13T10:20:00Z'
+            question: Моя посылка уже в Самаре?
+          messages:
+            - id: 1
+              author: BUYER
+              text: Моя посылка уже в Самаре?
+              createdAt: '2026-12-13T10:20:00Z'
+            - id: 4
+              author: ANALYST
+              text: Да, водитель уже в Самаре. Ожидается приём в хабе.
+              createdAt: '2026-12-13T10:32:00Z'
+          dialogs:
+            - employeeId: cc2e0227-40b5-48a5-b020-6c8433d73a12
+              role: DRIVER
+              login: ivan.driver
+              messages:
+                - id: 2
+                  author: ANALYST
+                  text: Вы передали посылку оператору?
+                  createdAt: '2026-12-13T10:23:00Z'
+                - id: 3
+                  author: EMPLOYEE
+                  text: Я в хабе, жду разгрузку.
+                  createdAt: '2026-12-13T10:30:00Z'
+    BuyerMessage:
+      type: object
+      required: [id, author, text, createdAt]
+      properties:
+        id: {type: integer, format: int64}
+        author: {type: string, enum: [BUYER, ANALYST]}
+        text: {$ref: '#/components/schemas/MessageText'}
+        createdAt: {type: string, format: date-time}
+    StaffMessage:
+      type: object
+      required: [id, author, text, createdAt]
+      properties:
+        id: {type: integer, format: int64}
+        author: {type: string, enum: [ANALYST, EMPLOYEE]}
+        text: {$ref: '#/components/schemas/MessageText'}
+        createdAt: {type: string, format: date-time}
+    MessageText:
+      type: string
+      minLength: 1
+      maxLength: 2000
+      pattern: '\S'
+      description: Сообщение должно содержать хотя бы один непробельный символ.
+    ApiError:
+      type: object
+      required: [timestamp, status, code, message, path, validationErrors, traceId]
+      properties:
+        timestamp: {type: string, format: date-time}
+        status: {type: integer}
+        code: {type: string}
+        message: {type: string}
+        path: {type: string}
+        validationErrors:
+          type: [array, 'null']
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: {type: string}
+              message: {type: string}
+        traceId: {type: [string, 'null']}

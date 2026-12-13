@@ -35,6 +35,14 @@ public class SecurityErrorHandler implements AuthenticationEntryPoint, AccessDen
         write(request, response, 403, "FORBIDDEN", "Доступ запрещён");
     }
 
+    void marketAccess(HttpServletRequest request, HttpServletResponse response, boolean disabled) throws IOException {
+        if (disabled) {
+            write(request, response, 503, "SERVICE_UNAVAILABLE", "Приём обращений отключён");
+            return;
+        }
+        write(request, response, 401, "UNAUTHORIZED", "Требуется ключ доступа к обращениям");
+    }
+
     private void write(HttpServletRequest request, HttpServletResponse response,
                        int status, String code, String message) throws IOException {
         var body = new LinkedHashMap<String, Object>();

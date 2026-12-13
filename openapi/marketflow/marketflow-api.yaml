@@ -1,0 +1,190 @@
+openapi: 3.1.0
+info:
+  title: DeliveryFlow — обращения покупателей для будущей интеграции с MarketFlow
+  version: 1.0.0
+  description: |
+    Входящий API DeliveryFlow для создания и чтения обращений по одной посылке.
+    Для локальной проверки установите DELIVERYFLOW_MARKET_KEY в окружении DeliveryFlow
+    и передайте его значение в заголовке X-Market-Key. По умолчанию операции отключены.
+
+    При будущей интеграции сервер MarketFlow должен сначала проверить принадлежность
+    заказа и выбранной доставки покупателю. При чтении и добавлении уточнения он также
+    должен проверить право покупателя на обращение по externalId. Ключ хранится на сервере.
+    Пользовательский интерфейс покупателя получает только сообщения покупателя и аналитика.
+servers:
+  - url: http://localhost:8081
+security:
+  - MarketKey: []
+paths:
+  /api/v1/market/tickets:
+    post:
+      operationId: createBuyerTicket
+      summary: Создать обращение по выбранной доставке
+      description: |
+        Для каждого нового вопроса клиент генерирует externalId. Повтор с тем же externalId,
+        deliveryId и текстом возвращает сохранённое обращение без повторной записи вопроса.
+        При изменении доставки или текста с прежним externalId возвращается 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateTicket'}
+      responses:
+        '201':
+          description: Создано обращение с первым вопросом покупателя.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BuyerTicket'}
+        '200': {$ref: '#/components/responses/BuyerTicket'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/market/tickets/{externalId}:
+    parameters:
+      - $ref: '#/components/parameters/ExternalId'
+    get:
+      operationId: getBuyerTicket
+      summary: Получить состояние обращения и переписку с покупателем
+      description: После закрытия обращения сохраняется доступ к чтению переписки.
+      responses:
+        '200': {$ref: '#/components/responses/BuyerTicket'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/market/tickets/{externalId}/messages:
+    parameters:
+      - $ref: '#/components/parameters/ExternalId'
+    post:
+      operationId: addBuyerMessage
+      summary: Добавить уточнение покупателя к открытому обращению
+      requestBody: {$ref: '#/components/requestBodies/Message'}
+      responses:
+        '200': {$ref: '#/components/responses/BuyerTicket'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+components:
+  securitySchemes:
+    MarketKey:
+      type: apiKey
+      in: header
+      name: X-Market-Key
+  parameters:
+    ExternalId:
+      name: externalId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  requestBodies:
+    Message:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [text]
+            properties:
+              text: {$ref: '#/components/schemas/MessageText'}
+  responses:
+    BuyerTicket:
+      description: Состояние обращения и сообщения покупателя и аналитика по возрастанию ID.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/BuyerTicket'}
+    BadRequest:
+      description: Неверный формат идентификатора, параметров или тела запроса.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Unauthorized:
+      description: Заголовок X-Market-Key отсутствует или передан неверный ключ.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    NotFound:
+      description: Доставка или обращение не найдены.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Conflict:
+      description: Обращение закрыто или внешний идентификатор уже использован для других данных.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Unavailable:
+      description: Ключ доступа не настроен или данные временно недоступны.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+  schemas:
+    CreateTicket:
+      type: object
+      required: [externalId, deliveryId, text]
+      properties:
+        externalId: {type: string, format: uuid}
+        deliveryId: {type: string, format: uuid}
+        text: {$ref: '#/components/schemas/MessageText'}
+      examples:
+        - externalId: f772556f-9ab7-453d-9713-4653098999f2
+          deliveryId: 404cc0f2-57a8-419a-8be8-0f8201318cd7
+          text: Моя посылка уже в Самаре?
+    BuyerTicket:
+      type: object
+      required: [externalId, deliveryId, status, messages]
+      properties:
+        externalId: {type: string, format: uuid}
+        deliveryId: {type: string, format: uuid}
+        status: {type: string, enum: [OPEN, CLOSED]}
+        messages:
+          type: array
+          items: {$ref: '#/components/schemas/BuyerMessage'}
+      examples:
+        - externalId: f772556f-9ab7-453d-9713-4653098999f2
+          deliveryId: 404cc0f2-57a8-419a-8be8-0f8201318cd7
+          status: OPEN
+          messages:
+            - id: 1
+              author: BUYER
+              text: Моя посылка уже в Самаре?
+              createdAt: '2026-12-13T10:20:00Z'
+            - id: 4
+              author: ANALYST
+              text: Да, водитель уже в Самаре. Ожидается приём в хабе.
+              createdAt: '2026-12-13T10:32:00Z'
+    BuyerMessage:
+      type: object
+      required: [id, author, text, createdAt]
+      properties:
+        id: {type: integer, format: int64}
+        author: {type: string, enum: [BUYER, ANALYST]}
+        text: {$ref: '#/components/schemas/MessageText'}
+        createdAt: {type: string, format: date-time}
+    MessageText:
+      type: string
+      minLength: 1
+      maxLength: 2000
+      pattern: '\S'
+      description: Сообщение должно содержать хотя бы один непробельный символ.
+    ApiError:
+      type: object
+      required: [timestamp, status, code, message, path, validationErrors, traceId]
+      properties:
+        timestamp: {type: string, format: date-time}
+        status: {type: integer}
+        code: {type: string}
+        message: {type: string}
+        path: {type: string}
+        validationErrors:
+          type: [array, 'null']
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: {type: string}
+              message: {type: string}
+        traceId: {type: [string, 'null']}
