@@ -32,7 +32,7 @@ paths:
                   tokenType: {type: string, const: Bearer}
                   expiresInSeconds: {type: integer, const: 900}
                   employeeId: {type: string, format: uuid}
-                  role: {type: string, enum: [ADMIN, OPERATOR, COURIER, DRIVER]}
+                  role: {type: string, enum: [ADMIN, OPERATOR, COURIER, DRIVER, ANALYST]}
                   hubId: {type: string, format: uuid}
         '400': {description: Некорректный запрос или отсутствуют обязательные поля.}
         '401':

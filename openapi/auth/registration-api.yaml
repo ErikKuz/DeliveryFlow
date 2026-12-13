@@ -13,7 +13,7 @@ paths:
         - in: query
           name: role
           required: true
-          schema: {type: string, enum: [ADMIN, OPERATOR, COURIER, DRIVER]}
+          schema: {type: string, enum: [ADMIN, OPERATOR, COURIER, DRIVER, ANALYST]}
         - in: query
           name: hubId
           required: true
@@ -120,7 +120,7 @@ components:
         passportIssuedOn: {type: string, format: date}
         birdhDate: {type: string, format: date, description: Дата рождения кандидата; полных лет должно быть не менее 18.}
         nocriminal: {type: boolean}
-        role: {type: string, enum: [ADMIN, OPERATOR, COURIER, DRIVER]}
+        role: {type: string, enum: [ADMIN, OPERATOR, COURIER, DRIVER, ANALYST]}
         prefferredhubid: {type: string, format: uuid}
         driverlisence: {type: [boolean, 'null'], description: Для водителя обязателен ответ.}
         higherEducation: {type: boolean}

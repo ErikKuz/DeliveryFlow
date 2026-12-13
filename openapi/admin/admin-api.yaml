@@ -152,7 +152,7 @@ components:
   schemas:
     StaffRole:
       type: string
-      enum: [OPERATOR, COURIER, DRIVER, ADMIN]
+      enum: [OPERATOR, COURIER, DRIVER, ADMIN, ANALYST]
     ApplicationSummary:
       type: object
       additionalProperties: false

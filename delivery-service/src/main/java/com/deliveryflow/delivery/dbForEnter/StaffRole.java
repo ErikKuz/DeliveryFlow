@@ -6,5 +6,6 @@ public enum StaffRole {
     OPERATOR,  // оператор хаба
     COURIER,   // курьер
     DRIVER,    // водитель
-    ADMIN      // админ
+    ADMIN,     // админ
+    ANALYST    // аналитик доставок
 }
