@@ -1,5 +1,5 @@
 const $ = selector => document.querySelector(selector);
-const titles = {overview:'Главная', register:'Стать сотрудником', deliveries:'Доставки', courier:'Курьер', driver:'Водитель', operator:'Оператор', admin:'Администратор'};
+const titles = {overview:'Главная', register:'Стать сотрудником', deliveries:'Доставки', courier:'Курьер', driver:'Водитель', operator:'Оператор', admin:'Администратор', analytics:'Аналитик', dialogs:'Вопросы аналитика'};
 let session = null;
 let currentPage = 0;
 let totalPages = 0;
@@ -11,14 +11,17 @@ function showView(name) {
   $('#page-title').textContent = titles[name];
   $('#notice').hidden = true;
   if (name === 'register') loadRegistrationHubs();
+  openWorkspace(name);
 }
 document.querySelectorAll('[data-view]').forEach(el => el.addEventListener('click', () => showView(el.dataset.view)));
 document.querySelectorAll('[data-go]').forEach(el => el.addEventListener('click', () => showView(el.dataset.go)));
 
 function displaySession() {
-  $('#session-label').textContent = session ? `${session.role} · ${session.employeeId}` : 'Вы не вошли';
+  $('#session-label').textContent = session ? `${roleLabels[session.role] || session.role} · ${session.employeeId}` : 'Вы не вошли';
   $('#logout').hidden = !session;
   resetDriverViews();
+  $('[data-view="dialogs"]').hidden = !staffRoles.includes(session?.role);
+  openWorkspace($('.view.active').id);
 }
 function notice(message, error = false) {
   const box = $('#notice'); box.textContent = message; box.classList.toggle('error', error); box.hidden = false;
@@ -246,4 +249,394 @@ async function loadApplications() {
 }
 $('#load-applications').addEventListener('click',()=>run(loadApplications));
 $('#admin-decision').addEventListener('submit',e=>{e.preventDefault();run(async()=>{const id=encodeURIComponent(value(e.currentTarget,'id'));const action=e.submitter.value; if(action==='view'){showResult('#admin-result',await api(`/api/v1/admin/staff-applications/${id}`));return;}if(!confirm(action==='approve'?'Принять кандидата?':'Отказать кандидату?'))return;await api(`/api/v1/admin/staff-applications/${id}/${action}`,{method:'POST'});showResult('#admin-result','Решение сохранено.');notice('Решение сохранено.');});});
+const staffRoles = ['OPERATOR', 'DRIVER', 'COURIER'];
+const roleLabels = {
+  OPERATOR: 'Оператор', DRIVER: 'Водитель', COURIER: 'Курьер',
+  ANALYST: 'Аналитик', ADMIN: 'Администратор', BUYER: 'Покупатель', EMPLOYEE: 'Сотрудник'
+};
+const deliveryLabels = {
+  WAITING_FOR_ACCEPTANCE: 'Ожидает приёма',
+  ACCEPTED_AT_ORIGIN_HUB: 'Принята в хабе отправления',
+  SORTING_AT_ORIGIN_HUB: 'На сортировке',
+  WAITING_FOR_TRANSPORT: 'Ожидает перевозки',
+  IN_TRANSIT_TO_DESTINATION_HUB: 'В пути между хабами',
+  ACCEPTED_AT_DESTINATION_HUB: 'Принята в хабе назначения',
+  WAITING_FOR_COURIER: 'Ожидает курьера',
+  COURIER_ASSIGNED: 'Курьер назначен',
+  OUT_FOR_DELIVERY: 'Курьер в пути',
+  DELIVERED: 'Вручена получателю'
+};
+
+const deliveriesPath = '/api/v1/analytics/deliveries';
+const ticketsPath = '/api/v1/analytics/tickets';
+const staffPath = '/api/v1/staff/dialogs';
+const dateFormat = new Intl.DateTimeFormat('ru-RU', {dateStyle:'short', timeStyle:'short'});
+const localTime = date => dateFormat.format(new Date(date));
+
+function duration(minutes) {
+  if (minutes == null) return 'Нет данных';
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor(minutes / 60) % 24;
+  const remaining = minutes % 60;
+  const parts = [days && days + ' д', hours && hours + ' ч', remaining && remaining + ' мин'];
+  return parts.filter(Boolean).join(' ') || '0 мин';
+}
+
+function node(tag, className = '', text = '') {
+  const item = document.createElement(tag);
+  item.className = className;
+  item.textContent = text;
+  return item;
+}
+
+function heading(title, ...actions) {
+  const header = node('header', 'panel-head');
+  header.append(node('h3', '', title), ...actions);
+  return header;
+}
+
+function pagination(result, load) {
+  const {page, totalPages, totalItems} = result;
+  const footer = node('div', 'pagination');
+  const previous = button('← Назад', () => load(page - 1));
+  const next = button('Далее →', () => load(page + 1));
+  previous.disabled = page === 0;
+  next.disabled = page + 1 >= totalPages;
+  footer.append(previous, node('span', '', 'Страница ' + (page + 1) + ' из ' + totalPages + ' · всего ' + totalItems), next);
+  footer.hidden = totalPages < 2 && page === 0;
+  return footer;
+}
+
+let pendingWork;
+function openWorkspace(name) {
+  pendingWork?.abort();
+  document.querySelectorAll('.workspace').forEach(section => section.removeAttribute('aria-busy'));
+  $('#analytics-content').replaceChildren();
+  $('#staff-content').replaceChildren();
+  $('#analytics-search').reset();
+  if (name !== 'analytics' && name !== 'dialogs') return;
+
+  const analyst = name === 'analytics';
+  const allowed = analyst ? session?.role === 'ANALYST' : staffRoles.includes(session?.role);
+  $('.workspace-tabs').hidden = !allowed;
+  $('#analytics-search').hidden = !allowed;
+  if (allowed) {
+    loadQueue(analyst ? 'ACTIVE' : 'STAFF');
+    return;
+  }
+  const access = node('div', 'panel');
+  access.append(node('p', '', analyst ? 'Для работы с доставками и обращениями войдите как аналитик.'
+    : 'Войдите как курьер, водитель или оператор, чтобы увидеть свои вопросы.'));
+  access.append(button('К форме входа', () => {
+    showView('overview');
+    $('#login-form [name="login"]').focus();
+  }, 'primary'));
+  $(analyst ? '#analytics-content' : '#staff-content').append(access);
+}
+
+// При смене страницы или сотрудника отменяем запросы предыдущего экрана.
+async function updateWorkspace(action) {
+  pendingWork?.abort();
+  pendingWork = new AbortController();
+  const {signal} = pendingWork;
+  const section = $('.workspace.active');
+  section.setAttribute('aria-busy', 'true');
+  $('#notice').hidden = true;
+  try {
+    await action(signal);
+  } catch (error) {
+    if (signal.aborted) return;
+    notice(error.message || 'Не удалось загрузить данные', true);
+    $('#notice').scrollIntoView({block:'nearest'});
+  } finally {
+    if (!signal.aborted) section.removeAttribute('aria-busy');
+  }
+}
+
+function showQueueTab(queue) {
+  for (const tab of document.querySelectorAll('[data-queue]')) {
+    tab.setAttribute('aria-pressed', tab.dataset.queue === queue);
+  }
+  $('#analytics-search').hidden = queue !== 'ACTIVE';
+}
+
+function loadQueue(queue, page = 0) {
+  return updateWorkspace(async signal => {
+    const isActivity = queue === 'ACTIVE';
+    const staff = queue === 'STAFF';
+    const path = isActivity ? deliveriesPath + '/active' : staff ? staffPath : ticketsPath;
+    const params = new URLSearchParams({page, size: 10});
+    if (!isActivity && !staff) params.set('queue', queue);
+    const result = await api(path + '?' + params, {signal});
+    if (page > 0 && !result.items.length) return loadQueue(queue, Math.max(0, result.totalPages - 1));
+    const area = $(staff ? '#staff-content' : '#analytics-content');
+    const list = node('div', 'panel queue');
+    const refresh = () => loadQueue(queue, page);
+    const title = staff ? 'Вопросы по моим доставкам' : isActivity ? 'Активные доставки' : 'Обращения';
+    list.append(heading(title + ' · ' + result.totalItems, button('Обновить', refresh)));
+    if (isActivity) list.append(node('p', '', 'Сначала самые старые. Порог задержки — ' + duration(result.delayThresholdMinutes) + '.'));
+    if (!result.items.length) list.append(node('div', 'queue-empty', isActivity ? 'Активных доставок пока нет.' : 'Здесь пока нет вопросов.'));
+    for (const item of result.items) {
+      const row = node('article', 'queue-row');
+      const info = node('div');
+      if (isActivity) {
+        info.append(node('strong', '', deliveryLabels[item.status]), node('small', '', 'Создана ' + localTime(item.createdAt)));
+        row.append(info, node('span', item.delayed ? 'flag late' : 'flag', (item.delayed ? 'Задержка · ' : '') + duration(item.elapsedMinutes)),
+          button('Открыть', () => openDelivery(item.deliveryId, refresh)));
+      } else {
+        info.append(node('strong', 'preview', item.question), node('small', '', localTime(item.createdAt)));
+        const status = item.status === 'CLOSED' ? 'Закрыто' : item.analystId ? 'В работе' : 'Новое';
+        row.append(info, node('span', 'flag', status), button('Открыть', () => openTicket(item.ticketId, staff, refresh)));
+      }
+      info.append(node('small', '', 'Доставка ' + item.deliveryId));
+      list.append(row);
+    }
+    showQueueTab(queue);
+    area.replaceChildren(list, pagination(result, number => loadQueue(queue, number)));
+    if (list.getBoundingClientRect().top < 0) list.scrollIntoView();
+  });
+}
+
+for (const tab of document.querySelectorAll('[data-queue]')) {
+  tab.addEventListener('click', () => loadQueue(tab.dataset.queue));
+}
+$('#analytics-search').addEventListener('submit', event => {
+  event.preventDefault();
+  openDelivery(value(event.currentTarget, 'deliveryId'), () => loadQueue('ACTIVE'));
+});
+
+function deliveryHeading(card) {
+  const title = node('div');
+  const route = [card.originCity, card.destinationCity].map(city => cities[city] || city).join(' → ');
+  title.append(node('h3', '', route + ' · Заказ № ' + card.orderId),
+    node('small', '', 'Доставка ' + card.deliveryId),
+    node('span', 'flag', deliveryLabels[card.status]));
+  return title;
+}
+
+function deliveryEvent(item, participants) {
+  const row = node('li');
+  const person = participants.find(member => member.employeeId === item.employeeId);
+  let actor = person?.login || item.employeeId || (item.role ? 'Сотрудник не указан' : 'Система');
+  if (item.role) actor = (roleLabels[item.role] || item.role) + ' · ' + actor;
+  row.append(node('strong', '', item.action), node('small', '', localTime(item.occurredAt) + ' · ' + actor));
+  return row;
+}
+
+function renderCard(card) {
+  const panel = node('article', 'panel');
+  panel.append(deliveryHeading(card));
+  const hubs = node('details', 'hub-info');
+  hubs.append(node('summary', '', 'Хабы доставки'),
+    node('small', '', 'Отправление · ' + (cities[card.originCity] || card.originCity) + ' · ' + card.originHubId),
+    node('small', '', 'Назначение · ' + (cities[card.destinationCity] || card.destinationCity) + ' · ' + card.destinationHubId));
+  panel.append(hubs);
+  const fields = node('dl', 'facts');
+  const values = [
+    ['Дата создания', localTime(card.createdAt)],
+    ['С момента создания', duration(card.elapsedMinutes)],
+    ['На текущем этапе', duration(card.stageMinutes)],
+    ['Ответственный', card.responsible],
+    ['Следующее действие', card.nextAction]
+  ];
+  for (const [title, detail] of values) {
+    const field = node('div');
+    field.append(node('dt', '', title), node('dd', '', detail || 'Нет данных'));
+    fields.append(field);
+  }
+  panel.append(fields, node('h3', '', 'Последнее действие'));
+  const last = node('ul', 'timeline');
+  if (card.lastEvent) last.append(deliveryEvent(card.lastEvent, card.participants));
+  else last.append(node('li', '', 'Нет подтверждённых действий.'));
+  panel.append(last);
+
+  return panel;
+}
+
+function renderHistory(card, history) {
+  const events = node('section', 'panel');
+  events.append(heading('История доставки · ' + history.totalItems));
+  const timeline = node('ol', 'timeline');
+  for (const item of history.items) timeline.append(deliveryEvent(item, card.participants));
+  if (!history.items.length) timeline.append(node('li', '', 'Нет данных об этапах доставки.'));
+  events.append(timeline, pagination(history, page => updateWorkspace(async signal => {
+    const data = await api(deliveriesPath + '/' + card.deliveryId + '/history?page=' + page + '&size=10', {signal});
+    const next = renderHistory(card, data);
+    events.replaceWith(next);
+    next.scrollIntoView({block:'start'});
+  })));
+  return events;
+}
+
+function openDelivery(id, back) {
+  return updateWorkspace(async signal => {
+    const path = deliveriesPath + '/' + encodeURIComponent(id);
+    const [card, history] = await Promise.all([
+      api(path, {signal}), api(path + '/history?page=0&size=10', {signal})
+    ]);
+    const header = heading('Карточка доставки', button('← Назад', back), button('Обновить', () => openDelivery(id, back)));
+    showQueueTab(null);
+    $('#analytics-content').replaceChildren(header, renderCard(card), renderHistory(card, history));
+    $('.workspace-tabs').scrollIntoView({block:'nearest'});
+  });
+}
+
+function conversation(messages, label, author, send, drafts, key) {
+  const box = node('div', 'conversation');
+  const feed = node('div', 'message-feed');
+  if (!messages.length) feed.append(node('p', '', 'Задайте первый вопрос сотруднику.'));
+  for (const message of messages) {
+    const entry = node('article', message.author === author ? 'message sent' : 'message');
+    const name = message.author === author ? 'Вы' : roleLabels[message.author];
+    entry.append(node('small', '', name + ' · ' + localTime(message.createdAt)), node('p', '', message.text));
+    feed.append(entry);
+  }
+  box.append(feed);
+  requestAnimationFrame(() => { feed.scrollTop = feed.scrollHeight; });
+  if (!send) return box;
+
+  const form = node('form');
+  const prompt = node('label', '', label);
+  const input = node('textarea');
+  input.required = true;
+  input.rows = 3;
+  input.maxLength = 2000;
+  input.value = drafts.get(key) || '';
+  input.addEventListener('input', () => {
+    drafts.set(key, input.value);
+    input.setCustomValidity('');
+  });
+  const recipient = key === 'buyer' ? 'покупателю' : key === 'analyst' ? 'аналитику' : 'сотруднику';
+  const submit = node('button', 'button primary', 'Отправить ' + recipient);
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (!text) {
+      input.setCustomValidity('Введите текст сообщения.');
+      input.reportValidity();
+      return;
+    }
+    submit.disabled = true;
+    input.readOnly = true;
+    await send(text, key);
+    submit.disabled = false;
+    input.readOnly = false;
+  });
+  prompt.append(input);
+  form.append(prompt, submit);
+  box.append(form);
+  return box;
+}
+
+function staffConversations(card, dialogs, send, drafts, current) {
+  const panel = node('section', 'panel private');
+  panel.append(node('h3', '', 'Внутренняя переписка'));
+  const members = new Map(dialogs.map(dialog => [dialog.employeeId, dialog]));
+  if (send) {
+    for (const member of card.participants) members.set(member.employeeId, member);
+  }
+  if (!members.size) {
+    panel.append(node('p', '', send ? 'У этой доставки пока нет доступных участников.' : 'Переписки с сотрудниками нет.'));
+    return panel;
+  }
+  const label = node('label', '', 'Сотрудник');
+  const select = node('select');
+  for (const member of members.values()) {
+    const count = dialogs.find(item => item.employeeId === member.employeeId)?.messages.length;
+    const title = roleLabels[member.role] + ' · ' + member.login + (count ? ' (' + count + ')' : '');
+    select.add(new Option(title, member.employeeId));
+  }
+  if (members.has(current)) select.value = current;
+  const chat = node('div');
+  function chooseRecipient() {
+    const id = select.value;
+    const messages = dialogs.find(item => item.employeeId === id)?.messages || [];
+    const canContact = card.participants.some(member => member.employeeId === id);
+    chat.replaceChildren(conversation(messages, 'Сообщение только сотруднику', 'ANALYST', canContact && send, drafts, id));
+    if (send && !canContact) chat.append(node('p', '', 'Этот сотрудник больше недоступен.'));
+  }
+  select.addEventListener('change', chooseRecipient);
+  chooseRecipient();
+  label.append(select);
+  panel.append(label, chat);
+  return panel;
+}
+
+function openTicket(ticketId, staff, back) {
+  const path = (staff ? staffPath : ticketsPath) + '/' + ticketId;
+  const drafts = new Map();
+  let recipient;
+  const area = $(staff ? '#staff-content' : '#analytics-content');
+
+  function load() {
+    return updateWorkspace(async signal => {
+      const details = await api(path, {signal});
+      const card = staff ? null : await api(deliveriesPath + '/' + details.ticket.deliveryId, {signal});
+      draw(details, card);
+      if (area.getBoundingClientRect().top < 0) area.scrollIntoView();
+    });
+  }
+
+  function draw(details, card) {
+    const {ticket, messages} = details;
+    const closed = ticket.status === 'CLOSED';
+    const assigned = session.employeeId === ticket.analystId;
+    const header = heading(staff ? 'Вопрос аналитика' : 'Обращение', button('← К списку', back), button('Обновить', load));
+    const summary = node('article', 'panel ticket-summary');
+    const status = closed ? 'Закрыто' : ticket.analystId ? 'В работе' : 'Новое';
+    summary.append(heading(status + ' · ' + localTime(ticket.createdAt)));
+    area.replaceChildren(header, summary);
+
+    function post(action, text, key) {
+      return updateWorkspace(async signal => {
+        const updated = await api(path + '/' + action, {method: 'POST', signal, body: text && JSON.stringify({text})});
+        drafts.delete(key);
+        if (key && key !== 'buyer') recipient = key;
+        if (action === 'claim') back = () => loadQueue('MINE');
+        if (action === 'close') back = () => loadQueue('CLOSED');
+        draw(updated, card);
+      });
+    }
+    function send(text, key) {
+      const action = staff || key === 'buyer' ? 'messages' : 'dialogs/' + key + '/messages';
+      return post(action, text, key);
+    }
+
+    if (staff) {
+      summary.append(node('strong', '', 'Заказ № ' + details.orderId + ' · ' + deliveryLabels[details.deliveryStatus]),
+        node('small', '', 'Доставка ' + ticket.deliveryId));
+      const thread = node('div', 'panel');
+      thread.append(conversation(messages, 'Ответ аналитику', 'EMPLOYEE', closed ? null : send, drafts, 'analyst'));
+      area.append(thread);
+      return;
+    }
+
+    showQueueTab(closed ? 'CLOSED' : assigned ? 'MINE' : 'FREE');
+    const delivery = node('div', 'panel-head');
+    delivery.append(deliveryHeading(card), button('Карточка и история', () => openDelivery(ticket.deliveryId, load)));
+    summary.append(delivery);
+    if (!closed && !ticket.analystId) {
+      summary.firstElementChild.append(button('Взять в работу', () => post('claim'), 'primary'));
+    } else if (!closed && assigned) {
+      summary.firstElementChild.append(button('Закрыть обращение', () => {
+        if (confirm('Закрыть обращение? Переписка останется доступна для чтения.')) post('close');
+      }, 'danger'));
+    }
+    const writable = assigned && !closed ? send : null;
+    const buyer = node('section', 'panel');
+    buyer.append(node('h3', '', 'Переписка с покупателем'),
+      conversation(messages, 'Ответ покупателю', 'ANALYST', writable, drafts, 'buyer'));
+    const columns = node('div', 'ticket-threads');
+    columns.append(buyer);
+    if (assigned) {
+      columns.append(staffConversations(card, details.dialogs, writable, drafts, recipient));
+      const select = columns.querySelector('select');
+      if (select) select.addEventListener('change', () => { recipient = select.value; });
+    }
+    area.append(columns);
+  }
+
+  return load();
+}
+
 displaySession();
