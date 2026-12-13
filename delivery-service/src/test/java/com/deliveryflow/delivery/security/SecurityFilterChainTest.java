@@ -17,6 +17,9 @@ import java.util.List;
 import com.deliveryflow.delivery.Courier.CourierController;
 import com.deliveryflow.delivery.Courier.CourierExceptionHandler;
 import com.deliveryflow.delivery.Courier.CourierService;
+import com.deliveryflow.delivery.analytics.DeliveryHistoryRepository;
+import com.deliveryflow.delivery.analytics.AnalyticsController;
+import com.deliveryflow.delivery.Exception.GlobalRestExceptionHandler;
 import com.deliveryflow.delivery.deliveries.DeliveriesRepository;
 import com.deliveryflow.delivery.Hub.HubRepository;
 import com.deliveryflow.delivery.Hub.HubEntity;
@@ -117,10 +120,21 @@ class SecurityFilterChainTest {
         mvc.perform(get("/api/v1/courier/deliveries/available").param("page", "2").param("size", "5").header("Authorization", bearer))
             .andExpect(status().isOk()).andExpect(jsonPath("$.page").value(2)).andExpect(jsonPath("$.size").value(5));
         org.junit.jupiter.api.Assertions.assertEquals(2, PAGE.get().getPageNumber());
-        for (String[] params : new String[][]{{"page", "-1"}, {"page", "abc"}, {"page", ""}, {"size", "0"}, {"size", "101"}}) {
+        for (String[] params : new String[][]{{"page", "-1"}, {"page", "abc"}, {"page", ""}, {"size", "0"},
+                {"size", "101"}, {"size", "abc"}, {"page", "2147483648"}, {"page", "2147483647"}}) {
             mvc.perform(get("/api/v1/courier/deliveries/available").param(params[0], params[1]).header("Authorization", bearer))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400));
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_PAGE"));
         }
+    }
+
+    @Test
+    void paginationTypeMismatchUsesTheSameErrorCode() throws Exception {
+        MockMvc analytics = MockMvcBuilders.standaloneSetup(new AnalyticsController(null, null))
+            .setControllerAdvice(new GlobalRestExceptionHandler()).build();
+        analytics.perform(get("/api/v1/analytics/deliveries/active").param("page", "abc"))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_PAGE"));
+        analytics.perform(get("/api/v1/analytics/deliveries/active").param("size", "2147483648"))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_PAGE"));
     }
 
     @Test
@@ -155,8 +169,22 @@ class SecurityFilterChainTest {
     @Configuration
     @EnableWebMvc
     @EnableWebSecurity
-    @Import({SecurityConfig.class, SecurityErrorHandler.class, Endpoints.class, CourierController.class, CourierExceptionHandler.class, CourierService.class})
+    @Import({SecurityConfig.class, SecurityErrorHandler.class, Endpoints.class, CourierController.class,
+        CourierExceptionHandler.class, CourierService.class, GlobalRestExceptionHandler.class})
     static class TestConfig {
+        @Bean
+        DeliveryHistoryRepository history() {
+            return (DeliveryHistoryRepository) java.lang.reflect.Proxy.newProxyInstance(
+                DeliveryHistoryRepository.class.getClassLoader(), new Class<?>[]{DeliveryHistoryRepository.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "toString" -> "test history repository";
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "equals" -> proxy == args[0];
+                    case "recordStatus" -> null;
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
+        }
+
         @Bean HubRepository hubs() {
             return (HubRepository) java.lang.reflect.Proxy.newProxyInstance(HubRepository.class.getClassLoader(),
                 new Class<?>[]{HubRepository.class}, (proxy, method, args) -> {

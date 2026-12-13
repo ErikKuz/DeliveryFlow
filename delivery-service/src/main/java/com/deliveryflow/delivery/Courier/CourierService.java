@@ -5,8 +5,11 @@ import java.util.List;
 import java.time.OffsetDateTime;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import com.deliveryflow.delivery.pagination.Pagination;
 import org.springframework.security.access.AccessDeniedException;
 import com.deliveryflow.delivery.dbForEnter.StaffRole;
+import com.deliveryflow.delivery.analytics.DeliveryHistoryEntity.Action;
+import com.deliveryflow.delivery.analytics.DeliveryHistoryRepository;
 import org.springframework.stereotype.Service;
 
 import com.deliveryflow.delivery.deliveries.DeliveriesRepository;
@@ -27,18 +30,22 @@ public class CourierService{
     private final DeliveriesRepository DR;
     private final StaffAccountRepository SACR;
     private final HubRepository HR;
-    public CourierService(DeliveriesRepository DR, StaffAccountRepository SACR, HubRepository HR)
+    private final DeliveryHistoryRepository DHR;
+    public CourierService(DeliveriesRepository DR, StaffAccountRepository SACR, HubRepository HR,
+                          DeliveryHistoryRepository DHR)
     {
         this.DR=DR; this.SACR=SACR; this.HR=HR;
+        this.DHR=DHR;
     }
 
     public AvailableDeliveryPage showAllActiveOrderForCourier(UUID courierId, int page, int size){
+        PageRequest pagination = Pagination.of(page, size);
 
         StaffAccountEntity courier = SACR.findById(courierId)
             .filter(a -> a.isActive() && a.getAssignedRole() == StaffRole.COURIER)
             .orElseThrow(() -> new AccessDeniedException("Учётная запись курьера недоступна"));
         Page<AvailableDelivery> result = DR.findAllByStatusAndDestinationHubIdOrderByCreatedAtAscIdAsc(
-            DeliveryStatus.WAITING_FOR_COURIER, courier.getAssignedHubId(), PageRequest.of(page, size))
+            DeliveryStatus.WAITING_FOR_COURIER, courier.getAssignedHubId(), pagination)
             .map(DeliveryMapper::EntityTransformInAvailableDelivery);
         return new AvailableDeliveryPage(result.getNumber(), result.getSize(), result.getTotalElements(),
             result.getTotalPages(), result.getContent());
@@ -71,6 +78,7 @@ public class CourierService{
             throw conflict();
         delivery.setCourierId(courierId);
         delivery.setStatus(DeliveryStatus.COURIER_ASSIGNED);
+        DHR.recordStatus(delivery, Action.COURIER_ASSIGNED, courierId, OffsetDateTime.now());
         return toCourierDelivery(delivery);
     }
 
@@ -91,7 +99,10 @@ public class CourierService{
         if (delivery.getStatus() == next) return toCourierDelivery(delivery);
         if (delivery.getStatus() != previous) throw conflict();
         delivery.setStatus(next);
-        if (next == DeliveryStatus.DELIVERED) delivery.setDeliveredAt(OffsetDateTime.now());
+        OffsetDateTime now = OffsetDateTime.now();
+        if (next == DeliveryStatus.DELIVERED) delivery.setDeliveredAt(now);
+        Action action = next == DeliveryStatus.DELIVERED ? Action.DELIVERED : Action.OUT_FOR_DELIVERY;
+        DHR.recordStatus(delivery, action, courierId, now);
         return toCourierDelivery(delivery);
     }
 

@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import java.util.List;
 
 import java.util.UUID;
+import com.deliveryflow.delivery.pagination.Pagination;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 
@@ -24,14 +25,10 @@ public class CourierController{
     @GetMapping("available")
     public ResponseEntity<AvailableDeliveryPage> showAllActiveOrderForCourier(
             @AuthenticationPrincipal Jwt jwt,
-            @RequestParam(name = "page", required = false) String pageValue,
-            @RequestParam(name = "size", required = false) String sizeValue){
-        int page = pageValue == null ? 0 : Integer.parseInt(pageValue);
-        int size = sizeValue == null ? 20 : Integer.parseInt(sizeValue);
-        if (page < 0 || size < 1 || size > 100) {
-            throw new IllegalArgumentException("page должен быть не меньше 0, size — от 1 до 100");
-        }
-        return ResponseEntity.ok().body(CS.showAllActiveOrderForCourier(UUID.fromString(jwt.getSubject()), page, size));
+            @RequestParam(name = "page", required = false) String page,
+            @RequestParam(name = "size", required = false) String size){
+        return ResponseEntity.ok().body(CS.showAllActiveOrderForCourier(UUID.fromString(jwt.getSubject()),
+            Pagination.parse(page, 0), Pagination.parse(size, 20)));
     }
 
     @GetMapping("mine")//Свои активные доставки

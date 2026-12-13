@@ -2,6 +2,10 @@ package com.deliveryflow.delivery.Courier;
 
 import static org.junit.jupiter.api.Assertions.*;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
+import com.deliveryflow.delivery.analytics.DeliveryHistoryEntity.Action;
+import com.deliveryflow.delivery.analytics.DeliveryHistoryRepository;
 import java.util.Optional;
 import java.util.UUID;
 import com.deliveryflow.delivery.Hub.*;
@@ -28,7 +32,15 @@ class CourierServiceTest {
             method.equals("findById") ? Optional.of(hub) : null);
         DeliveriesRepository DR = proxy(DeliveriesRepository.class, (method, args) ->
             method.equals("findForUpdate") || method.equals("findById") ? Optional.of(delivery) : null);
-        CourierService CS = new CourierService(DR, SACR, HR);
+        List<Action> actions = new ArrayList<>();
+        DeliveryHistoryRepository DHR = proxy(DeliveryHistoryRepository.class, (method, args) -> {
+            if (method.equals("recordStatus")) {
+                assertEquals(courierId, args[2]);
+                actions.add((Action) args[1]);
+            }
+            return null;
+        });
+        CourierService CS = new CourierService(DR, SACR, HR, DHR);
 
         assertEquals(DeliveryStatus.COURIER_ASSIGNED, CS.claim(courierId, deliveryId).status());
         assertEquals(courierId, delivery.getCourierId());
@@ -45,6 +57,7 @@ class CourierServiceTest {
         assertEquals(DeliveryStatus.DELIVERED, completed.status());
         assertNotNull(completed.deliveredAt());
         assertEquals(completed.deliveredAt(), CS.complete(courierId, deliveryId).deliveredAt());
+        assertEquals(List.of(Action.COURIER_ASSIGNED, Action.OUT_FOR_DELIVERY, Action.DELIVERED), actions);
         assertEquals(404, assertThrows(ResponseStatusException.class, () -> CS.details(UUID.randomUUID(), deliveryId)).getStatusCode().value());
     }
 

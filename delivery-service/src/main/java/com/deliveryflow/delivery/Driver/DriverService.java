@@ -7,12 +7,15 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import com.deliveryflow.delivery.pagination.Pagination;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import com.deliveryflow.delivery.Driver.DriverDtos.*;
+import com.deliveryflow.delivery.analytics.DeliveryHistoryEntity.Action;
+import com.deliveryflow.delivery.analytics.DeliveryHistoryRepository;
 import com.deliveryflow.delivery.Hub.HubEntity;
 import com.deliveryflow.delivery.Hub.HubRepository;
 import com.deliveryflow.delivery.Hub.HubType;
@@ -29,18 +32,21 @@ public class DriverService {
     private final DriverDeliveryRepository DDR;
     private final StaffAccountRepository SACR;
     private final HubRepository HR;
+    private final DeliveryHistoryRepository DHR;
 
     public DriverService(DeliveriesRepository DR, DriverDeliveryRepository DDR,
-                         StaffAccountRepository SACR, HubRepository HR) {
+                         StaffAccountRepository SACR, HubRepository HR, DeliveryHistoryRepository DHR) {
         this.DR = DR; this.DDR = DDR; this.SACR = SACR; this.HR = HR;
+        this.DHR = DHR;
     }
 
     @Transactional(readOnly = true)
     public AvailableDeliveryPage available(UUID driverId, int page, int size) {
+        PageRequest pagination = Pagination.of(page, size);
         UUID main = mainHub();
         if (!account(driverId, StaffRole.DRIVER).getAssignedHubId().equals(main)) throw denied();
         Page<AvailableDelivery> result = DR.findAvailableForDriver(
-            DeliveryStatus.WAITING_FOR_TRANSPORT, main, PageRequest.of(page, size))
+            DeliveryStatus.WAITING_FOR_TRANSPORT, main, pagination)
             .map(d -> new AvailableDelivery(d.getId(), d.getOriginHubId(), d.getDestinationHubId(),
                 city(d.getDestinationHubId()), d.getCreatedAt()));
         return new AvailableDeliveryPage(result.getNumber(), result.getSize(), result.getTotalElements(),
@@ -76,25 +82,27 @@ public class DriverService {
         if (delivery.getStatus() != DeliveryStatus.WAITING_FOR_TRANSPORT) throw conflict();
         DriverDeliveryEntity task = DDR.save(DriverDeliveryEntity.builder()
             .delivery(delivery).driverId(driverId).stage("DRIVER_ASSIGNED").build());
+        DHR.recordDriverAction(deliveryId, Action.DRIVER_ASSIGNED, driverId);
         return toDto(task);
     }
 
     @Transactional
     public DriverDelivery pickup(UUID driverId, UUID deliveryId) {
-        return driverTransition(driverId, deliveryId, "DRIVER_ASSIGNED", "PICKUP_REPORTED");
+        return driverTransition(driverId, deliveryId, "DRIVER_ASSIGNED", Action.PICKUP_REPORTED);
     }
     @Transactional
     public DriverDelivery arrive(UUID driverId, UUID deliveryId) {
-        return driverTransition(driverId, deliveryId, "IN_TRANSIT", "ARRIVAL_REPORTED");
+        return driverTransition(driverId, deliveryId, "IN_TRANSIT", Action.ARRIVAL_REPORTED);
     }
-    private DriverDelivery driverTransition(UUID driverId, UUID deliveryId, String previous, String next) {
+    private DriverDelivery driverTransition(UUID driverId, UUID deliveryId, String previous, Action next) {
         account(driverId, StaffRole.DRIVER);
         lock(deliveryId);
         DriverDeliveryEntity current = task(deliveryId);
         if (!driverId.equals(current.getDriverId())) throw notFound();
-        if (next.equals(current.getStage())) return toDto(current);
+        if (next.name().equals(current.getStage())) return toDto(current);
         if (!previous.equals(current.getStage())) throw conflict();
-        current.setStage(next);
+        current.setStage(next.name());
+        DHR.recordDriverAction(deliveryId, next, driverId);
         return toDto(current);
     }
 
@@ -121,6 +129,7 @@ public class DriverService {
         current.setPickupConfirmedBy(operatorId);
         current.setPickupConfirmedAt(OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS));
         delivery.setStatus(DeliveryStatus.IN_TRANSIT_TO_DESTINATION_HUB);
+        DHR.recordStatus(delivery, Action.PICKUP_CONFIRMED, operatorId, current.getPickupConfirmedAt());
         return toDto(current);
     }
     @Transactional
@@ -135,6 +144,7 @@ public class DriverService {
         current.setArrivalConfirmedBy(operatorId);
         current.setArrivalConfirmedAt(OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS));
         delivery.setStatus(DeliveryStatus.WAITING_FOR_COURIER);
+        DHR.recordStatus(delivery, Action.ARRIVAL_CONFIRMED, operatorId, current.getArrivalConfirmedAt());
         return toDto(current);
     }
     private DeliveriesEntity lock(UUID deliveryId) {

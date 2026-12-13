@@ -17,7 +17,6 @@ public class DriverController {
     @GetMapping("/available")
     public AvailableDeliveryPage available(@AuthenticationPrincipal Jwt jwt,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        if (page < 0 || size < 1 || size > 100) throw new IllegalArgumentException("Неверные параметры страницы");
         return DS.available(id(jwt), page, size);
     }
     @GetMapping("/mine")

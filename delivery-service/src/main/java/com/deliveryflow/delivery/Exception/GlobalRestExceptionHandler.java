@@ -13,16 +13,31 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.server.ResponseStatusException;
 
 import jakarta.servlet.http.HttpServletRequest;
 
 @RestControllerAdvice(
-    basePackages = {"com.deliveryflow.delivery.deliveries", "com.deliveryflow.delivery.operator"}
+    basePackages = {"com.deliveryflow.delivery.deliveries", "com.deliveryflow.delivery.operator",
+        "com.deliveryflow.delivery.analytics", "com.deliveryflow.delivery.support",
+        "com.deliveryflow.delivery.Courier", "com.deliveryflow.delivery.Driver"}
 )
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class GlobalRestExceptionHandler {
+
+    @ExceptionHandler(InvalidPageException.class)
+    public ResponseEntity<ApiError> handleInvalidPage(InvalidPageException ex, HttpServletRequest request) {
+        return error(HttpStatus.BAD_REQUEST, "INVALID_PAGE", ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<ApiError> handleStatus(ResponseStatusException ex, HttpServletRequest request) {
+        HttpStatus status = HttpStatus.valueOf(ex.getStatusCode().value());
+        return error(status, status.name(), ex.getReason(), request);
+    }
 
 	@ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiError> handleMethodArgumentNotValid(MethodArgumentNotValidException ex,
@@ -72,9 +87,21 @@ public class GlobalRestExceptionHandler {
     public ResponseEntity<ApiError> handlePathTypeMismatch(MethodArgumentTypeMismatchException ex,
         HttpServletRequest request
     ) {
+        if (ex.getParameter().hasParameterAnnotation(RequestParam.class)
+                && ("page".equals(ex.getName()) || "size".equals(ex.getName()))) {
+            return error(HttpStatus.BAD_REQUEST, "INVALID_PAGE", "Параметр " + ex.getName() + " должен быть целым числом.", request);
+        }
+        String controllerPackage = ex.getParameter().getDeclaringClass().getPackageName();
+        if (controllerPackage.equals("com.deliveryflow.delivery.Courier")
+                || controllerPackage.equals("com.deliveryflow.delivery.Driver")) {
+            return error(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "Некорректный параметр запроса", request);
+        }
         if ("orderId".equals(ex.getName())) {
             return error(HttpStatus.BAD_REQUEST, "INVALID_ORDER_ID",
                 "orderId должен быть положительным числом в диапазоне int64.", request);
+        }
+        if (ex.getParameter().hasParameterAnnotation(RequestParam.class)) {
+            return error(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "Неверный параметр " + ex.getName(), request);
         }
         return error(HttpStatus.BAD_REQUEST, "INVALID_PATH_PARAMETER",
             "Неверный формат параметра пути.", request);

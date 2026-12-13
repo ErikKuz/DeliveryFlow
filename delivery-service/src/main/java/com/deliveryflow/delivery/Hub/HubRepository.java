@@ -12,12 +12,7 @@ import org.springframework.stereotype.Repository;
 public interface HubRepository extends JpaRepository<HubEntity,UUID>{
     Optional<HubEntity> findByType(HubType type);
 
-    @Query(value = """
-        SELECT * FROM hubs h
-        WHERE h.country_code = :countryCode
-          AND replace(lower(btrim(h.city)), 'ё', 'е') =
-              replace(lower(btrim(:city)), 'ё', 'е')
-        """, nativeQuery = true)
+    @Query("select h from HubEntity h where h.countrycode = :countryCode and h.city = :city")
     Optional<HubEntity> findByServedCity(
         @Param("countryCode") CountryCodeType countryCode,
         @Param("city") CityCode city

@@ -2,6 +2,9 @@ package com.deliveryflow.delivery.operator;
 
 import static org.junit.jupiter.api.Assertions.*;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import com.deliveryflow.delivery.analytics.DeliveryHistoryEntity.Action;
+import com.deliveryflow.delivery.analytics.DeliveryHistoryRepository;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,12 +26,20 @@ class OperatorServiceTest {
         StaffAccountRepository SACR = proxy(StaffAccountRepository.class, (method, args) ->
             method.equals("findById") ? Optional.of(account) : null);
         DeliveriesRepository DR = proxy(DeliveriesRepository.class, (method, args) -> {
-            if (method.equals("findById")) return Optional.of(delivery);
+            if (method.equals("findById") || method.equals("findForUpdate")) return Optional.of(delivery);
             if (method.startsWith("findAllByStatusAnd")) { query.set(method); return List.of(); }
             return null;
         });
         HubRepository HR = proxy(HubRepository.class, (method, args) -> null);
-        OperatorService OS = new OperatorService(DR, HR, SACR);
+        List<Action> actions = new ArrayList<>();
+        DeliveryHistoryRepository DHR = proxy(DeliveryHistoryRepository.class, (method, args) -> {
+            if (method.equals("recordStatus")) {
+                assertEquals(operator, args[2]);
+                actions.add((Action) args[1]);
+            }
+            return null;
+        });
+        OperatorService OS = new OperatorService(DR, HR, SACR, DHR);
 
         assertThrows(NotFoundDeliveryOrderByIdException.class, () -> OS.showInfoAboutOrder(id, operator));
         assertThrows(NotFoundDeliveryOrderByIdException.class, () -> OS.changeStatusOnOrder(id, DeliveryStatus.ACCEPTED_AT_ORIGIN_HUB, operator));
@@ -42,6 +53,7 @@ class OperatorServiceTest {
         assertEquals(operator.toString(), delivery.getAcceptedBy());
         OS.changeStatusOnOrder(id, DeliveryStatus.ACCEPTED_AT_ORIGIN_HUB, operator);
         assertEquals(acceptedAt, delivery.getAcceptedAt());
+        assertEquals(List.of(Action.ACCEPTED), actions);
         account.setAssignedHubId(destination);
         OS.showAllOrderForSomeoneOperation(DeliveryStatus.WAITING_FOR_COURIER, operator);
         assertEquals("findAllByStatusAndDestinationHubId", query.get());

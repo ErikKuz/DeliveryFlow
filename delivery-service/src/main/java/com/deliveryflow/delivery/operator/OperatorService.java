@@ -12,6 +12,8 @@ import com.deliveryflow.delivery.dbForEnter.StaffRole;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.deliveryflow.delivery.Exception.NotFoundDeliveryOrderByIdException;
+import com.deliveryflow.delivery.analytics.DeliveryHistoryEntity.Action;
+import com.deliveryflow.delivery.analytics.DeliveryHistoryRepository;
 import com.deliveryflow.delivery.Hub.CountryCodeType;
 import com.deliveryflow.delivery.Hub.HubEntity;
 import com.deliveryflow.delivery.Hub.HubRepository;
@@ -29,12 +31,15 @@ public class OperatorService {
     private final DeliveriesRepository DR;
     private final HubRepository HR;
     private final StaffAccountRepository SACR;
+    private final DeliveryHistoryRepository DHR;
     private final String message="Delivery Order with this id not found";
 
-    public OperatorService(DeliveriesRepository DR,HubRepository HR, StaffAccountRepository SACR){
+    public OperatorService(DeliveriesRepository DR,HubRepository HR, StaffAccountRepository SACR,
+                           DeliveryHistoryRepository DHR){
         this.DR=DR;
         this.HR=HR;
         this.SACR=SACR;
+        this.DHR=DHR;
     }
 
     public List<DeliveryResponse> showAllOrderForSomeoneOperation(DeliveryStatus status, UUID operatorId){
@@ -79,7 +84,7 @@ public class OperatorService {
             DeliveryStatus status,
             UUID operatorId
     ) {
-        DeliveriesEntity entity = DR.findById(deliveryId)
+        DeliveriesEntity entity = DR.findForUpdate(deliveryId)
             .orElseThrow(() -> new NotFoundDeliveryOrderByIdException(
                 message
             ));
@@ -109,14 +114,18 @@ public class OperatorService {
             );
         }
 
-        // Данные о приёме записываем только при подтверждении приёма.
+        OffsetDateTime now = OffsetDateTime.now();
+        Action action;
         if (status == DeliveryStatus.ACCEPTED_AT_ORIGIN_HUB) {
             if (operatorId == null) {
                 throw new IllegalArgumentException("Не указан оператор");
             }
 
-            entity.setAcceptedAt(OffsetDateTime.now());
+            entity.setAcceptedAt(now);
             entity.setAcceptedBy(operatorId.toString());
+            action = Action.ACCEPTED;
+        } else {
+            action = status == DeliveryStatus.SORTING_AT_ORIGIN_HUB ? Action.SORTING_STARTED : Action.SORTING_FINISHED;
         }
 
         // После сортировки выбираем следующий статус по хабу назначения.
@@ -126,6 +135,7 @@ public class OperatorService {
         } else {
             entity.setStatus(status);
         }
+        DHR.recordStatus(entity, action, operatorId, now);
     }
 
 

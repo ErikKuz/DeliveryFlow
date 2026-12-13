@@ -3,6 +3,8 @@ package com.deliveryflow.delivery.deliveries;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
@@ -32,6 +34,7 @@ public interface DeliveriesRepository extends JpaRepository<DeliveriesEntity,UUI
         @org.springframework.data.repository.query.Param("status") DeliveryStatus status,
         @org.springframework.data.repository.query.Param("hubId") UUID hubId,
         org.springframework.data.domain.Pageable pageable);
+    Page<DeliveriesEntity> findAllByStatusNotOrderByCreatedAtAscIdAsc(DeliveryStatus status, Pageable pageable);
     //void ChangeStatusById(DeliveryStatus status,UUID deliveryId);
 
 }
